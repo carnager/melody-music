@@ -184,6 +184,8 @@ void Workspace::settingsSaved(const LocalEngineSharing& before) {
                             .toString()
                             .trimmed()
                             .toStdString();
+    const auto artist_image_fetch =
+        chosen.value(QLatin1String(SettingsKeys::artist_image_fetch_key), true).toBool();
     const auto artist_image_store =
         chosen.value(QLatin1String(SettingsKeys::artist_image_store_key), false).toBool();
     const auto artist_image_location =
@@ -201,29 +203,29 @@ void Workspace::settingsSaved(const LocalEngineSharing& before) {
     const auto rating_backup = SettingsKeys::ratingBackupTag();
     for (const auto& engine : engines_) {
         if (engine->does_file_work && engine->file_work) {
-            static_cast<void>(QtConcurrent::run([workspace = QPointer{this},
-                                                 work = engine->file_work, key, discogs, fanart,
-                                                 server, artist_image_store, artist_image_location,
-                                                 rating_tags, rating_scale, rating_backup] {
-                static_cast<void>(work->set_acoustid_key(key));
-                static_cast<void>(work->set_discogs_token(discogs));
-                static_cast<void>(work->set_fanart_key(fanart));
-                static_cast<void>(work->set_musicbrainz_server(server));
-                static_cast<void>(
-                    work->set_artist_image_storage(artist_image_store, artist_image_location));
-                static_cast<void>(work->set_rating_tags(rating_tags));
-                static_cast<void>(work->set_rating_scale(rating_scale));
-                static_cast<void>(work->set_rating_backup_tag(rating_backup));
-                // Another scale reads the files' ratings again, untold: they
-                // are asked anew.
-                postBack(workspace, [workspace, work] {
-                    for (const auto& candidate : workspace->engines_) {
-                        if (candidate->file_work == work) {
-                            candidate->ratings.clear();
+            static_cast<void>(QtConcurrent::run(
+                [workspace = QPointer{this}, work = engine->file_work, key, discogs, fanart, server,
+                 artist_image_fetch, artist_image_store, artist_image_location, rating_tags,
+                 rating_scale, rating_backup] {
+                    static_cast<void>(work->set_acoustid_key(key));
+                    static_cast<void>(work->set_discogs_token(discogs));
+                    static_cast<void>(work->set_fanart_key(fanart));
+                    static_cast<void>(work->set_musicbrainz_server(server));
+                    static_cast<void>(work->set_artist_images(
+                        artist_image_fetch, artist_image_store, artist_image_location));
+                    static_cast<void>(work->set_rating_tags(rating_tags));
+                    static_cast<void>(work->set_rating_scale(rating_scale));
+                    static_cast<void>(work->set_rating_backup_tag(rating_backup));
+                    // Another scale reads the files' ratings again, untold: they
+                    // are asked anew.
+                    postBack(workspace, [workspace, work] {
+                        for (const auto& candidate : workspace->engines_) {
+                            if (candidate->file_work == work) {
+                                candidate->ratings.clear();
+                            }
                         }
-                    }
-                });
-            }));
+                    });
+                }));
         }
     }
     // Engines added, removed or pointed elsewhere, at once; and those

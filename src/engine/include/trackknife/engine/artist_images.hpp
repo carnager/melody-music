@@ -10,11 +10,14 @@
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -133,18 +136,45 @@ class ArtistImages final {
     lookup_cached(const ArtistImageRequest& request,
                   const core::CancellationToken& cancellation = {});
 
-    // Fetches images for every artist in the library without a local or cached
-    // one, on a thread of its own: an hour's work for a large library, so it
-    // outlasts the window that asked for it, and an engine stopped in the
-    // middle goes on with it. Told of by `artist_images.fetching`.
-    ArtistImageFetch start_fetch();
-    ArtistImageFetch stop_fetch();
+    // Keeps the library's artists in photos, on a thread of its own: those
+    // without one are looked for once the engine is up, and again when the
+    // library has changed and been still for `settle`. Who has a photo and who
+    // has none is remembered, so each is asked about once -- again after a
+    // week, or after an hour when a service did not answer. How far it is, is
+    // told by `artist_images.fetching`.
+    void start_fetching(std::chrono::milliseconds settle = std::chrono::seconds{30});
+    // The library, or a key a service is asked with, changed.
+    void look_again();
+    // Whether it does so at all; on unless turned off.
+    [[nodiscard]] bool fetches_missing() const;
+    [[nodiscard]] core::Result<void> set_fetches_missing(bool fetches);
     [[nodiscard]] ArtistImageFetch fetch_state() const;
-    // The one this engine was stopped in the middle of, if any.
-    void resume_fetch();
 
   private:
-    void walk_artists(const core::CancellationToken& cancellation);
+    // What a lookup took: whether a service was asked, and whether one failed.
+    struct LookupReport {
+        bool network{false};
+        bool failed{false};
+    };
+    // A photo kept in the cache, or that none was found.
+    struct CachedPhoto {
+        std::optional<ArtistImageResult> image;
+        bool failed{false};
+    };
+    // What is known of the library's artists, kept over restarts.
+    struct Checked {
+        // The library and the services it was known with.
+        std::string revision{};
+        std::string sources{};
+        std::int64_t since{0};
+        // When a service last did not answer for someone; 0 when all did.
+        std::int64_t failed_at{0};
+        std::set<std::string> artists{};
+    };
+    [[nodiscard]] Checked load_checked() const;
+    void save_checked(const Checked& checked) const;
+    void keep_fetching();
+    void fetch_missing(Checked& checked, const core::CancellationToken& cancellation);
     void tell_fetch(const ArtistImageFetch& state);
     struct ResolvedIdentity {
         std::string artist;
@@ -157,7 +187,7 @@ class ArtistImages final {
 
     [[nodiscard]] core::Result<ArtistImageResult>
     lookup_impl(const ArtistImageRequest& request, const core::CancellationToken& cancellation,
-                bool allow_network, bool* network_used = nullptr);
+                bool allow_network, LookupReport* report = nullptr);
     [[nodiscard]] std::string current_sources_flag() const;
     [[nodiscard]] ResolvedIdentity resolve_identity(const ArtistImageRequest& request,
                                                     const core::CancellationToken& cancellation);
@@ -166,8 +196,7 @@ class ArtistImages final {
     [[nodiscard]] std::optional<ArtistImageResult>
     read_hidden_library_image(const std::filesystem::path& music_root, const std::string& artist,
                               const std::string& mbid) const;
-    [[nodiscard]] std::optional<ArtistImageResult> read_cache(const std::string& cache_key,
-                                                              bool& negative_hit) const;
+    [[nodiscard]] std::optional<CachedPhoto> read_cache(const std::string& cache_key) const;
     void write_cache(const std::string& cache_key, std::span<const std::uint8_t> bytes,
                      const std::string& extension, const std::string& source, bool failed) const;
     void maybe_store_in_library(const ResolvedIdentity& identity,
@@ -207,7 +236,13 @@ class ArtistImages final {
     ArtistImageLocation location_{ArtistImageLocation::artist_folder};
 
     mutable std::mutex fetch_mutex_;
+    std::condition_variable fetch_woken_;
     ArtistImageFetch fetch_;
+    bool fetches_missing_{true};
+    bool stopping_{false};
+    // When it was last told to look again.
+    std::optional<std::chrono::steady_clock::time_point> asked_at_;
+    std::chrono::milliseconds settle_{0};
     core::CancellationSource fetch_cancellation_;
     std::thread fetcher_;
 };
@@ -217,7 +252,7 @@ class ArtistImages final {
 
 // Registers synchronous artist-image RPC methods:
 // - `catalogue.artist_artwork {artist, size?}` -> `{image: base64|null}` (local/cache only)
-// - `artist_images.fetch {on?}` -> how the fetch of all missing images stands
+// - `artist_images.fetch` -> how the fetch of the missing images stands
 void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImages& artist_images);
 
 // Registers the `artist.image` and `artist.set_image` async jobs.

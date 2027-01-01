@@ -89,7 +89,6 @@ class LibraryBrowser final : public QObject {
     [[nodiscard]] bool sourceShown() const { return source_shown_; }
     [[nodiscard]] QString sourceTooltip() const { return source_tooltip_; }
     [[nodiscard]] bool scanning() const { return scanning_; }
-    [[nodiscard]] bool fetchingArtistImages() const { return artist_fetch_.running; }
     // The files the last scan could not read, and why -- the first
     // `LibraryScanResult::unreadable_named` of `unreadableCount()`. Empty
     // until a scan ends with some, and again once the next one starts.
@@ -140,7 +139,6 @@ class LibraryBrowser final : public QObject {
     void engineConnected();
     void toggleScan();
     void startScan();
-    void toggleFetchArtistImages();
     void fetchArtistImage(const QString& artist);
     void stop();
 
@@ -164,7 +162,7 @@ class LibraryBrowser final : public QObject {
     [[nodiscard]] bool hasArtistImage(const QString& artist) const;
     void invalidateArtistImages();
     void artistImageChanged(const QString& artist);
-    // The engine's fetch of all missing photos, wherever it was started.
+    // How far the engine is in fetching the photos missing.
     void artistImagesFetching(const engine::ArtistImageFetch& state);
 
     // A file's album, or its artist, found in the tree and shown.
@@ -198,7 +196,6 @@ class LibraryBrowser final : public QObject {
     void queryErrorChanged();
     void sourceChanged();
     void scanningChanged();
-    void fetchingArtistImagesChanged();
     void unreadableChanged();
     void searchChanged();
     void rootsChanged();
@@ -290,8 +287,8 @@ class LibraryBrowser final : public QObject {
                             std::shared_ptr<const query::CompiledTkq> compiled);
     void refreshSourceLabel();
     void updateProgress();
-    // Started, stopped, or only asked about.
-    void askArtistFetch(std::optional<bool> on);
+    // How far the engine is in fetching photos, for a window opened meanwhile.
+    void askArtistFetch();
     void requestCovers();
     void requestArtistImages();
     [[nodiscard]] QString idleStatus() const;
@@ -362,8 +359,7 @@ class LibraryBrowser final : public QObject {
     std::size_t locate_ticket_{0};
     bool querying_{false};
     bool scanning_{false};
-    engine::ArtistImageFetch artist_fetch_;
-    bool artist_fetch_stopping_{false};
+    bool fetching_artist_images_{false};
     bool stopped_{false};
 };
 

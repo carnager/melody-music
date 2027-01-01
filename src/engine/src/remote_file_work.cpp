@@ -613,11 +613,12 @@ core::Result<void> RemoteFileWork::set_musicbrainz_server(const std::string& add
         requests::call(client(), "metadata_services.set", Json{{"musicbrainz_server", address}}));
 }
 
-core::Result<void> RemoteFileWork::set_artist_image_storage(const bool store,
-                                                            const std::string& location) {
-    return requests::acknowledge(
-        requests::call(client(), "metadata_services.set",
-                       Json{{"artist_image_store", store}, {"artist_image_location", location}}));
+core::Result<void> RemoteFileWork::set_artist_images(const bool fetch, const bool store,
+                                                     const std::string& location) {
+    return requests::acknowledge(requests::call(client(), "metadata_services.set",
+                                                Json{{"artist_image_fetch", fetch},
+                                                     {"artist_image_store", store},
+                                                     {"artist_image_location", location}}));
 }
 
 core::Result<void>

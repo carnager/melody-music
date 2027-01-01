@@ -67,12 +67,13 @@ excuse for a weak default.
   falling back to the artist's initials on a quiet grey circle -- or with
   **Settings › General › Colour the artists' initials in the library** on a
   circle of the name's own colour, as a list draws an album without a cover.
-  Missing artist photos are never fetched on scroll; fetch one from an artist's
-  context menu (**Fetch artist image**) or all missing ones from the library
-  footer button or **Workspace › Fetch missing artist images**. The engine
-  fetches those, about one or two a second: it goes on when the window is
-  closed or the engine restarts, every window shows how far it is, and only
-  **Stop** ends it.
+  The engine fetches missing photos by itself, with every window closed too:
+  once it is up, and when the library has new artists. The library's status
+  line shows how far it is. An artist no service has a photo of is asked about
+  again after a week, and after an hour when a service did not answer. It asks
+  MusicBrainz, fanart.tv, Discogs and Wikipedia for the artists by name;
+  **Settings › Covers › Fetch missing artist images** turns it off. **Fetch
+  artist image** in an artist's context menu asks at once.
 
 ## Lists as tabs
 

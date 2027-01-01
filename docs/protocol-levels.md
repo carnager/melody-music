@@ -10,6 +10,15 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 58 (2027-01-01)
+
+The engine fetches missing artist images unasked.
+
+- `metadata_services.set` takes `artist_image_fetch`, on unless turned off, and
+  `metadata_services.status` answers it.
+- `artist_images.fetch` and the event `artist_images.fetching` say `{running,
+  done, total, fetched}`, of the artists looked at this time. `on` is gone.
+
 ### Level 57 (2027-01-01)
 
 A tab and a playlist are two lists. One of kind `working` is a tab's, one of

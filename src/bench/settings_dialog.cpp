@@ -1103,6 +1103,14 @@ QWidget* SettingsDialog::coversPage() {
     covers_layout->addWidget(covers_fetch);
 
     auto* artist_images_card = new SectionCard(QStringLiteral("Artist images"), covers);
+    auto* artist_image_fetch =
+        new QCheckBox(QStringLiteral("Fetch missing artist images"), artist_images_card);
+    artist_image_fetch->setObjectName(QStringLiteral("bench-artist-image-fetch"));
+    artist_image_fetch->setToolTip(
+        QStringLiteral("The engine looks for the artists of its library by name at MusicBrainz, "
+                       "fanart.tv, Discogs and Wikipedia"));
+    bind(artist_image_fetch, artist_image_fetch_key);
+    artist_images_card->bodyLayout()->addWidget(artist_image_fetch);
     auto* artist_image_store = new QCheckBox(
         QStringLiteral("Save fetched artist images in the music library"), artist_images_card);
     artist_image_store->setObjectName(QStringLiteral("bench-artist-image-store"));

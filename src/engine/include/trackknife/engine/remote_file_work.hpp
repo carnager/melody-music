@@ -193,10 +193,11 @@ class RemoteFileWork final {
     [[nodiscard]] core::Result<void> set_fanart_key(const std::string& key);
     // The MusicBrainz server asked instead of musicbrainz.org (empty: none).
     [[nodiscard]] core::Result<void> set_musicbrainz_server(const std::string& address);
-    // Whether fetched artist images are also saved into the music library,
-    // and where ("artist-folder" or "library-hidden").
-    [[nodiscard]] core::Result<void> set_artist_image_storage(bool store,
-                                                              const std::string& location);
+    // Whether the engine fetches its artists' missing images by itself, whether
+    // fetched ones are also saved into the music library, and where
+    // ("artist-folder" or "library-hidden").
+    [[nodiscard]] core::Result<void> set_artist_images(bool fetch, bool store,
+                                                       const std::string& location);
     // Upload a photo chosen on this client, or restore automatic lookup with nullopt.
     [[nodiscard]] core::Result<void>
     set_artist_image(const std::string& artist, std::optional<std::span<const std::uint8_t>> image,

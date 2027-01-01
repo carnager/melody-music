@@ -712,9 +712,15 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     engine::AlbumArrivals arrivals{catalogue, sink,
                                    std::chrono::seconds{std::clamp(seconds, 0, 3'600)}};
     engine::CatalogueChangeBatch batch{sink};
-    catalogue.observe([&batch, &arrivals](const engine::CatalogueChange& change) {
+    // The tagger's online lookups, made here for this engine's files, and the
+    // photos of its library's artists.
+    engine::MetadataServices metadata_services{database, state_directory};
+    engine::ArtistImages artist_images{
+        state_directory, metadata_services, catalogue, *workspace, {}, sink};
+    catalogue.observe([&batch, &arrivals, &artist_images](const engine::CatalogueChange& change) {
         batch.add(change);
         arrivals.changed();
+        artist_images.look_again();
     });
 
     engine::RatingTags rating_tags{database, catalogue, *workspace};
@@ -792,10 +798,6 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     // Artwork a client hands over is kept here until written.
     engine::clean_artwork_staging(state_directory / "artwork-staging");
     engine::register_artwork_methods(dispatcher, state_directory / "artwork-staging");
-    // The tagger's online lookups, made here for this engine's files.
-    engine::MetadataServices metadata_services{database, state_directory};
-    engine::ArtistImages artist_images{
-        state_directory, metadata_services, catalogue, *workspace, {}, sink};
     engine::register_metadata_service_jobs(job_catalogue, metadata_services);
     engine::register_artist_image_methods(dispatcher, artist_images);
     engine::register_artist_image_jobs(job_catalogue, artist_images);
@@ -870,7 +872,7 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     engine::register_together_methods(dispatcher, together);
     // Back into the room it was in when it stopped -- an update, a restart.
     together.resume();
-    artist_images.resume_fetch();
+    artist_images.start_fetching();
 
     GuestPlayback guests{*player};
     if (!guests.configure(settings, engine_id, guest_endpoints)) {

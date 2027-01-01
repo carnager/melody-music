@@ -24,6 +24,8 @@ struct SettingsKeys {
     static constexpr auto fanart_api_key = "musicbrainz/fanart-api-key";
     // A MusicBrainz server of one's own, asked instead of musicbrainz.org.
     static constexpr auto musicbrainz_server_key = "musicbrainz/server";
+    // Whether the engine fetches its artists' missing images by itself.
+    static constexpr auto artist_image_fetch_key = "artwork/artist-image-fetch";
     // Whether the engine also saves fetched artist images into the music library,
     // and where ("artist-folder" or "library-hidden").
     static constexpr auto artist_image_store_key = "artwork/artist-image-store";

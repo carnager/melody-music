@@ -333,7 +333,7 @@ LibraryBrowser::LibraryBrowser(const CatalogueSource& catalogues, EngineKey engi
             [this](const QString& artist, const QImage&) { emit artistImageLoaded(artist); });
     reload();
     loadRoots();
-    askArtistFetch(std::nullopt);
+    askArtistFetch();
     refreshSourceLabel();
     // Said once in the status line too, where a user is actually looking when
     // a folder they added does not appear. The source label keeps saying it
@@ -412,7 +412,7 @@ void LibraryBrowser::refreshSourceLabel() {
 
 void LibraryBrowser::engineConnected() {
     if (!stopped_) {
-        askArtistFetch(std::nullopt);
+        askArtistFetch();
     }
     // A query on its way asks the engine itself, and says after.
     if (stopped_ || querying_ || catalogues_ == nullptr || catalogues_->reachable()) {
@@ -1812,36 +1812,18 @@ void LibraryBrowser::requestArtistImages() {
     }
 }
 
-void LibraryBrowser::toggleFetchArtistImages() {
-    if (stopped_) {
-        return;
-    }
-    artist_fetch_stopping_ = artist_fetch_.running;
-    setStatus(artist_fetch_stopping_ ? tr("Stopping artist image fetch…")
-                                     : tr("Fetching artist images…"));
-    askArtistFetch(!artist_fetch_stopping_);
-}
-
-void LibraryBrowser::askArtistFetch(const std::optional<bool> on) {
+void LibraryBrowser::askArtistFetch() {
     const QPointer<LibraryBrowser> guard{this};
-    static_cast<void>(QtConcurrent::run(&pool_, [catalogue = openCatalogue(), on, guard] {
-        auto state = catalogue->artist_image_fetch(on);
-        if (!guard) {
+    static_cast<void>(QtConcurrent::run(&pool_, [catalogue = openCatalogue(), guard] {
+        auto state = catalogue->artist_image_fetch();
+        if (!guard || !state) {
             return;
         }
         QMetaObject::invokeMethod(
             guard.data(),
-            [guard, on, state = std::move(state)] {
-                if (!guard || guard->stopped_) {
-                    return;
-                }
-                // Started or stopped, the engine tells every window, which can
-                // be here before this answer.
-                if (state && !on) {
-                    guard->artistImagesFetching(*state);
-                } else if (!state && on) {
-                    guard->artist_fetch_stopping_ = false;
-                    guard->setStatus(text(state.error().message));
+            [guard, state = *state] {
+                if (guard) {
+                    guard->artistImagesFetching(state);
                 }
             },
             Qt::QueuedConnection);
@@ -1852,47 +1834,24 @@ void LibraryBrowser::artistImagesFetching(const engine::ArtistImageFetch& state)
     if (stopped_) {
         return;
     }
-    const auto before = std::exchange(artist_fetch_, state);
-    if (before.running != state.running) {
-        emit fetchingArtistImagesChanged();
-    }
-    if (state.running) {
-        if (!scanning_ && !artist_fetch_stopping_) {
-            setStatus(state.total == 0U ? tr("Fetching artist images…")
-                                        : tr("Fetching artist images… %1/%2 (%3 fetched)")
-                                              .arg(state.done)
-                                              .arg(state.total)
-                                              .arg(state.fetched));
-        }
+    const auto before = std::exchange(fetching_artist_images_, state.running);
+    if (scanning_ || (!before && !state.running)) {
         return;
     }
-    artist_fetch_stopping_ = false;
-    if (!before.running) {
-        return;
-    }
-    if (!state.error.empty()) {
-        setStatus(text(state.error));
-    } else if (state.cancelled) {
-        setStatus(state.fetched == 0U ? tr("Artist image fetch stopped.")
-                  : state.fetched == 1U
-                      ? tr("Artist image fetch stopped. 1 image fetched.")
-                      : tr("Artist image fetch stopped. %1 images fetched.").arg(state.fetched));
-    } else if (state.fetched > 0U) {
-        setStatus(state.fetched == 1U ? tr("Fetched 1 artist image.")
-                                      : tr("Fetched %1 artist images.").arg(state.fetched));
-    } else if (state.missing == 0U && state.failed == 0U) {
-        setStatus(tr("All artist images are already available."));
-    } else {
-        setStatus(tr("No new artist images found."));
-    }
-    invalidateArtistImages();
+    setStatus(state.running         ? tr("Fetching artist images… %1/%2 (%3 fetched)")
+                                          .arg(state.done)
+                                          .arg(state.total)
+                                          .arg(state.fetched)
+              : state.fetched == 0U ? idleStatus()
+              : state.fetched == 1U ? tr("Fetched 1 artist image.")
+                                    : tr("Fetched %1 artist images.").arg(state.fetched));
 }
 
 void LibraryBrowser::fetchArtistImage(const QString& artist) {
     if (stopped_ || artist.trimmed().isEmpty()) {
         return;
     }
-    if (!scanning_ && !artist_fetch_.running) {
+    if (!scanning_ && !fetching_artist_images_) {
         setStatus(tr("Fetching image for %1…").arg(artist));
     }
     const QPointer<LibraryBrowser> guard{this};
@@ -1915,17 +1874,17 @@ void LibraryBrowser::fetchArtistImage(const QString& artist) {
                             return;
                         }
                         if (!error.isEmpty()) {
-                            if (!guard->scanning_ && !guard->artist_fetch_.running) {
+                            if (!guard->scanning_ && !guard->fetching_artist_images_) {
                                 guard->setStatus(error);
                             }
                             return;
                         }
                         if (ok) {
                             guard->artistImageChanged(artist);
-                            if (!guard->scanning_ && !guard->artist_fetch_.running) {
+                            if (!guard->scanning_ && !guard->fetching_artist_images_) {
                                 guard->setStatus(tr("Updated image for %1.").arg(artist));
                             }
-                        } else if (!guard->scanning_ && !guard->artist_fetch_.running) {
+                        } else if (!guard->scanning_ && !guard->fetching_artist_images_) {
                             guard->setStatus(tr("No artist image found for %1.").arg(artist));
                         }
                     },

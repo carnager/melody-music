@@ -111,7 +111,6 @@ class LocalLibraryPanel final : public QWidget {
     void refreshRoots();
     void refreshIcons();
     void refreshScanButton();
-    void refreshArtistFetchButton();
     void requestCovers();
 
     ListTargets list_targets_;
@@ -133,7 +132,6 @@ class LocalLibraryPanel final : public QWidget {
     QToolButton* edit_views_button_{nullptr};
     QToolButton* folders_button_{nullptr};
     QToolButton* scan_button_{nullptr};
-    QToolButton* artist_fetch_button_{nullptr};
     QTimer* artwork_timer_{nullptr};
     QPointer<QDialog> folders_dialog_;
     QPointer<QWidget> folders_widget_;

@@ -28,7 +28,6 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -39,15 +38,18 @@ using protocol::Json;
 
 constexpr std::string_view store_state_key = "artist_images.store";
 constexpr std::string_view location_state_key = "artist_images.location";
-// "1" from a fetch's start until it is through or stopped by someone.
-constexpr std::string_view fetching_state_key = "artist_images.fetching";
+constexpr std::string_view fetches_state_key = "artist_images.fetch_missing";
+constexpr std::string_view checked_state_key = "artist_images.checked";
 // The longest a fetch says nothing of how far it is.
 constexpr auto fetch_report_interval = std::chrono::milliseconds{250};
 
+// An artist without a photo is asked about again after a week, or after an
+// hour when a service did not answer. A photo found is kept.
 constexpr std::int64_t cache_ttl_seconds = 7LL * 24 * 3600;
 constexpr std::int64_t retry_ttl_seconds = 3600;
+// So many artists in a row no service answered for: they are out of reach.
+constexpr std::size_t failures_in_a_row = 10U;
 constexpr std::int64_t prune_age_seconds = 30LL * 24 * 3600;
-constexpr std::size_t max_cache_images = 4000U;
 
 constexpr std::array<std::string_view, 4> image_extensions{".jpg", ".jpeg", ".png", ".webp"};
 
@@ -559,13 +561,18 @@ ArtistImages::ArtistImages(const std::filesystem::path& state_directory,
             location_ = *parsed;
         }
     }
+    if (auto stored = workspace_.load_engine_state(fetches_state_key); stored && *stored) {
+        fetches_missing_ = **stored == "1";
+    }
 }
 
 ArtistImages::~ArtistImages() {
     {
         const std::lock_guard guard{fetch_mutex_};
+        stopping_ = true;
         fetch_cancellation_.request_cancellation();
     }
+    fetch_woken_.notify_all();
     if (fetcher_.joinable()) {
         fetcher_.join();
     }
@@ -832,9 +839,8 @@ ArtistImages::read_hidden_library_image(const std::filesystem::path& music_root,
     return std::nullopt;
 }
 
-std::optional<ArtistImageResult> ArtistImages::read_cache(const std::string& cache_key,
-                                                          bool& negative_hit) const {
-    negative_hit = false;
+std::optional<ArtistImages::CachedPhoto>
+ArtistImages::read_cache(const std::string& cache_key) const {
     const auto meta_path = cache_dir_ / (cache_key + ".json");
     auto meta_bytes = read_file_bytes(meta_path, 64U * 1024U);
     if (!meta_bytes) {
@@ -846,16 +852,14 @@ std::optional<ArtistImageResult> ArtistImages::read_cache(const std::string& cac
     if (!meta.is_object()) {
         return std::nullopt;
     }
-    const auto fetched_at = meta.value("fetched_at", std::int64_t{0});
     const auto failed = meta.value("failed", false);
-    const auto age = now_seconds() - fetched_at;
-    if (age < 0 || age >= (failed ? retry_ttl_seconds : cache_ttl_seconds)) {
-        return std::nullopt;
-    }
     const auto file = meta.value("file", std::string{});
     if (file.empty()) {
-        negative_hit = true;
-        return std::nullopt;
+        const auto age = now_seconds() - meta.value("fetched_at", std::int64_t{0});
+        if (age < 0 || age >= (failed ? retry_ttl_seconds : cache_ttl_seconds)) {
+            return std::nullopt;
+        }
+        return CachedPhoto{.image = std::nullopt, .failed = failed};
     }
     auto image_bytes = read_file_bytes(cache_dir_ / file);
     if (!image_bytes) {
@@ -865,8 +869,10 @@ std::optional<ArtistImageResult> ArtistImages::read_cache(const std::string& cac
     if (!fmt) {
         return std::nullopt;
     }
-    return ArtistImageResult{
-        .bytes = std::move(*image_bytes), .source = "cache", .mime = fmt->mime};
+    return CachedPhoto{.image = ArtistImageResult{.bytes = std::move(*image_bytes),
+                                                  .source = "cache",
+                                                  .mime = fmt->mime},
+                       .failed = false};
 }
 
 void ArtistImages::write_cache(const std::string& cache_key,
@@ -925,41 +931,23 @@ void ArtistImages::prune_cache() const {
     if (!std::filesystem::is_directory(cache_dir_, error)) {
         return;
     }
-    struct Entry {
-        std::filesystem::path path;
-        std::filesystem::file_time_type mtime;
-    };
-    std::vector<Entry> metas;
+    // Of the artists without a photo only: a photo is the library's for good.
     const auto now = std::filesystem::file_time_type::clock::now();
     for (const auto& entry : std::filesystem::directory_iterator(cache_dir_, error)) {
         if (!entry.is_regular_file(error) || entry.path().extension() != ".json") {
             continue;
         }
-        const auto mtime = entry.last_write_time(error);
-        if (error) {
+        const auto written = entry.last_write_time(error);
+        if (error || std::chrono::duration_cast<std::chrono::seconds>(now - written).count() <=
+                         prune_age_seconds) {
             continue;
         }
-        const auto age = std::chrono::duration_cast<std::chrono::seconds>(now - mtime).count();
-        if (age > prune_age_seconds) {
-            const auto stem = entry.path().stem().string();
+        auto image = entry.path();
+        if (std::ranges::none_of(image_extensions, [&image](const std::string_view extension) {
+                std::error_code unknown;
+                return std::filesystem::exists(image.replace_extension(extension), unknown);
+            })) {
             std::filesystem::remove(entry.path(), error);
-            for (const auto ext : image_extensions) {
-                std::filesystem::remove(cache_dir_ / (stem + std::string{ext}), error);
-            }
-            continue;
-        }
-        metas.push_back({entry.path(), mtime});
-    }
-    if (metas.size() <= max_cache_images) {
-        return;
-    }
-    std::ranges::sort(metas, [](const Entry& a, const Entry& b) { return a.mtime < b.mtime; });
-    const auto to_drop = metas.size() - max_cache_images;
-    for (std::size_t i = 0; i < to_drop; ++i) {
-        const auto stem = metas[i].path.stem().string();
-        std::filesystem::remove(metas[i].path, error);
-        for (const auto ext : image_extensions) {
-            std::filesystem::remove(cache_dir_ / (stem + std::string{ext}), error);
         }
     }
 }
@@ -1321,10 +1309,7 @@ ArtistImages::lookup_cached(const ArtistImageRequest& request,
 core::Result<ArtistImageResult>
 ArtistImages::lookup_impl(const ArtistImageRequest& request,
                           const core::CancellationToken& cancellation, const bool allow_network,
-                          bool* const network_used) {
-    if (network_used != nullptr) {
-        *network_used = false;
-    }
+                          LookupReport* const report) {
     if (cancellation.is_cancellation_requested()) {
         return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
@@ -1381,12 +1366,12 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
 
     // 3. Engine disk cache.
     if (!request.force) {
-        bool negative_hit = false;
-        if (auto cached = read_cache(cache_key_for(key_initial), negative_hit)) {
-            if (const auto fmt = detect_image_format(cached->bytes)) {
-                maybe_store_in_library(identity, cached->bytes, fmt->extension);
+        auto cached = read_cache(cache_key_for(key_initial));
+        if (cached && cached->image) {
+            if (const auto fmt = detect_image_format(cached->image->bytes)) {
+                maybe_store_in_library(identity, cached->image->bytes, fmt->extension);
             }
-            return finalize(std::move(*cached));
+            return finalize(std::move(*cached->image));
         }
         if (!allow_network) {
             // For local/cache-only browsing, also check the artist-name cache
@@ -1407,15 +1392,17 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
                     if (candidate == cache_key_for(key_initial)) {
                         continue;
                     }
-                    bool ignored_negative = false;
-                    if (auto cached = read_cache(candidate, ignored_negative)) {
-                        return finalize(std::move(*cached));
+                    if (auto older = read_cache(candidate); older && older->image) {
+                        return finalize(std::move(*older->image));
                     }
                 }
             }
             return ArtistImageResult{};
         }
-        if (negative_hit) {
+        if (cached) {
+            if (report != nullptr) {
+                report->failed = cached->failed;
+            }
             return ArtistImageResult{};
         }
     } else if (!allow_network) {
@@ -1427,8 +1414,8 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
     }
 
     // 4. On-demand network lookup.
-    if (network_used != nullptr) {
-        *network_used = true;
+    if (report != nullptr) {
+        report->network = true;
     }
     bool any_failure = false;
     if (identity.mbid.empty() && !identity.artist.empty()) {
@@ -1444,15 +1431,17 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
                 }
             }
             if (!request.force) {
-                bool mbid_negative = false;
-                if (auto cached = read_cache(cache_key_for(mbid_key), mbid_negative)) {
-                    if (const auto fmt = detect_image_format(cached->bytes)) {
-                        maybe_store_in_library(identity, cached->bytes, fmt->extension);
+                if (auto cached = read_cache(cache_key_for(mbid_key))) {
+                    if (!cached->image) {
+                        if (report != nullptr) {
+                            report->failed = cached->failed;
+                        }
+                        return ArtistImageResult{};
                     }
-                    return finalize(std::move(*cached));
-                }
-                if (mbid_negative) {
-                    return ArtistImageResult{};
+                    if (const auto fmt = detect_image_format(cached->image->bytes)) {
+                        maybe_store_in_library(identity, cached->image->bytes, fmt->extension);
+                    }
+                    return finalize(std::move(*cached->image));
                 }
             }
         }
@@ -1549,6 +1538,9 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
         return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
 
+    if (report != nullptr) {
+        report->failed = any_failure;
+    }
     // Negative cache so repeated requests don't hammer remote APIs.
     write_cache(cache_key_for(final_key), {}, {}, {}, any_failure);
     if (final_key != key_initial) {
@@ -1558,23 +1550,17 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
 }
 
 protocol::Json encode(const ArtistImageFetch& state) {
-    return Json{
-        {"running", state.running}, {"done", state.done},           {"total", state.total},
-        {"fetched", state.fetched}, {"existing", state.existing},   {"missing", state.missing},
-        {"failed", state.failed},   {"cancelled", state.cancelled}, {"error", state.error}};
+    return Json{{"running", state.running},
+                {"done", state.done},
+                {"total", state.total},
+                {"fetched", state.fetched}};
 }
 
 ArtistImageFetch decode_artist_image_fetch(const protocol::Json& json) {
-    const auto count = [&json](const char* key) { return json.value(key, std::size_t{0}); };
     return {.running = json.value("running", false),
-            .done = count("done"),
-            .total = count("total"),
-            .fetched = count("fetched"),
-            .existing = count("existing"),
-            .missing = count("missing"),
-            .failed = count("failed"),
-            .cancelled = json.value("cancelled", false),
-            .error = json.value("error", std::string{})};
+            .done = json.value("done", std::size_t{0}),
+            .total = json.value("total", std::size_t{0}),
+            .fetched = json.value("fetched", std::size_t{0})};
 }
 
 ArtistImageFetch ArtistImages::fetch_state() const {
@@ -1592,71 +1578,145 @@ void ArtistImages::tell_fetch(const ArtistImageFetch& state) {
     }
 }
 
-ArtistImageFetch ArtistImages::start_fetch() {
+bool ArtistImages::fetches_missing() const {
     const std::lock_guard guard{fetch_mutex_};
-    if (fetch_.running) {
-        return fetch_;
-    }
-    if (fetcher_.joinable()) {
-        fetcher_.join();
-    }
-    // Not remembered, it is only not gone on with after a restart.
-    static_cast<void>(workspace_.save_engine_state(fetching_state_key, "1", now_ms()));
-    fetch_ = ArtistImageFetch{.running = true};
-    fetch_cancellation_ = core::CancellationSource{};
-    fetcher_ = std::thread{[this, token = fetch_cancellation_.token()] { walk_artists(token); }};
-    return fetch_;
+    return fetches_missing_;
 }
 
-ArtistImageFetch ArtistImages::stop_fetch() {
-    static_cast<void>(workspace_.save_engine_state(fetching_state_key, "0", now_ms()));
-    auto state = [this] {
+core::Result<void> ArtistImages::set_fetches_missing(const bool fetches) {
+    if (auto saved = workspace_.save_engine_state(fetches_state_key, fetches ? "1" : "0", now_ms());
+        !saved) {
+        return std::unexpected(std::move(saved.error()));
+    }
+    {
         const std::lock_guard guard{fetch_mutex_};
-        fetch_cancellation_.request_cancellation();
-        return fetch_;
-    }();
-    // Whoever asked took it to be running.
-    if (!state.running) {
-        tell_fetch(state);
+        fetches_missing_ = fetches;
+        if (!fetches) {
+            fetch_cancellation_.request_cancellation();
+        }
     }
-    return state;
+    look_again();
+    return {};
 }
 
-void ArtistImages::resume_fetch() {
-    if (const auto left = workspace_.load_engine_state(fetching_state_key);
-        left && *left && **left == "1") {
-        static_cast<void>(start_fetch());
+void ArtistImages::look_again() {
+    {
+        const std::lock_guard guard{fetch_mutex_};
+        asked_at_ = std::chrono::steady_clock::now();
+    }
+    fetch_woken_.notify_all();
+}
+
+void ArtistImages::start_fetching(const std::chrono::milliseconds settle) {
+    settle_ = settle;
+    look_again();
+    fetcher_ = std::thread{[this] { keep_fetching(); }};
+}
+
+ArtistImages::Checked ArtistImages::load_checked() const {
+    Checked checked;
+    const auto stored = workspace_.load_engine_state(checked_state_key);
+    if (!stored || !*stored) {
+        return checked;
+    }
+    const auto json = Json::parse(**stored, nullptr, false);
+    if (!json.is_object()) {
+        return checked;
+    }
+    checked.revision = json.value("revision", std::string{});
+    checked.sources = json.value("sources", std::string{});
+    checked.since = json.value("since", std::int64_t{0});
+    checked.failed_at = json.value("failed_at", std::int64_t{0});
+    for (const auto& encoded : json.value("artists", std::vector<std::string>{})) {
+        if (auto artist = protocol::decode_raw_path(encoded)) {
+            checked.artists.insert(std::move(*artist));
+        }
+    }
+    return checked;
+}
+
+void ArtistImages::save_checked(const Checked& checked) const {
+    auto artists = Json::array();
+    for (const auto& artist : checked.artists) {
+        artists.push_back(protocol::encode_raw_path(artist));
+    }
+    // Not remembered, they are only gone through once more.
+    static_cast<void>(workspace_.save_engine_state(checked_state_key,
+                                                   Json{{"revision", checked.revision},
+                                                        {"sources", checked.sources},
+                                                        {"since", checked.since},
+                                                        {"failed_at", checked.failed_at},
+                                                        {"artists", std::move(artists)}}
+                                                       .dump(),
+                                                   now_ms()));
+}
+
+void ArtistImages::keep_fetching() {
+    auto checked = load_checked();
+    std::unique_lock lock{fetch_mutex_};
+    while (!stopping_) {
+        // Still for a moment first: a scan tells of every file.
+        if (asked_at_) {
+            const auto settled = *asked_at_ + settle_;
+            if (std::chrono::steady_clock::now() < settled) {
+                fetch_woken_.wait_until(lock, settled);
+                continue;
+            }
+            asked_at_.reset();
+        }
+        if (!fetches_missing_) {
+            fetch_woken_.wait(lock, [this] { return stopping_ || asked_at_; });
+            continue;
+        }
+        fetch_cancellation_ = core::CancellationSource{};
+        const auto cancellation = fetch_cancellation_.token();
+        lock.unlock();
+
+        const auto now = now_seconds();
+        const auto sources = current_sources_flag();
+        const auto revision = catalogue_.revision().value_or(std::string{});
+        if (checked.sources != sources || now - checked.since >= cache_ttl_seconds) {
+            checked = Checked{.sources = sources, .since = now};
+        }
+        if (checked.revision != revision ||
+            (checked.failed_at != 0 && now - checked.failed_at >= retry_ttl_seconds)) {
+            checked.revision = revision;
+            fetch_missing(checked, cancellation);
+            save_checked(checked);
+        }
+
+        auto next = checked.since + cache_ttl_seconds;
+        if (checked.failed_at != 0) {
+            next = std::min(next, checked.failed_at + retry_ttl_seconds);
+        }
+        lock.lock();
+        fetch_woken_.wait_for(lock,
+                              std::chrono::seconds{std::max<std::int64_t>(next - now_seconds(), 1)},
+                              [this] { return stopping_ || asked_at_; });
     }
 }
 
-void ArtistImages::walk_artists(const core::CancellationToken& cancellation) {
-    ArtistImageFetch state{.running = true};
-    const auto finish = [this, &state] {
-        state.running = false;
-        tell_fetch(state);
-    };
-    tell_fetch(state);
-    // Collect every distinct artist in the library first so progress has a
-    // stable denominator.
-    std::vector<std::string> artists;
-    std::unordered_set<std::string> seen;
-    constexpr std::size_t page_size = 500U;
+void ArtistImages::fetch_missing(Checked& checked, const core::CancellationToken& cancellation) {
+    checked.failed_at = 0;
+    // Gone on with from here the next time.
+    const auto interrupted = [&checked] { checked.revision.clear(); };
+    // The artists first, for how many there are.
+    std::set<std::string> artists;
     std::size_t offset = 0U;
     while (true) {
         persistence::LibraryQuery request;
         request.kind = persistence::LibraryEntryKind::artist;
         request.offset = offset;
-        request.limit = page_size;
+        request.limit = 500U;
         auto page = catalogue_.query(request, cancellation);
         if (!page) {
-            state.cancelled = cancellation.is_cancellation_requested();
-            state.error = state.cancelled ? std::string{} : page.error().message;
-            return finish();
+            checked.failed_at = now_seconds();
+            return interrupted();
         }
         for (const auto& entry : page->entries) {
             const auto& name = entry.artist.empty() ? entry.label : entry.artist;
-            if (!name.empty() && seen.insert(name).second) {
-                artists.push_back(name);
+            if (!name.empty() && !checked.artists.contains(name)) {
+                artists.insert(name);
             }
         }
         if (!page->more || page->entries.empty()) {
@@ -1665,43 +1725,50 @@ void ArtistImages::walk_artists(const core::CancellationToken& cancellation) {
         offset += page->entries.size();
     }
 
-    state.total = artists.size();
-    tell_fetch(state);
+    ArtistImageFetch state{.total = artists.size()};
     auto told = std::chrono::steady_clock::now();
+    std::size_t failures = 0U;
     for (const auto& artist : artists) {
-        bool network_used = false;
-        auto found =
-            lookup_impl(ArtistImageRequest{.artist = artist}, cancellation, true, &network_used);
+        LookupReport report;
+        auto found = lookup_impl(ArtistImageRequest{.artist = artist}, cancellation, true, &report);
         if (cancellation.is_cancellation_requested()) {
-            state.cancelled = true;
-            return finish();
-        }
-        if (!found) {
-            ++state.failed;
-        } else if (found->bytes.empty()) {
-            ++state.missing;
-        } else if (found->source == "custom" || found->source == "local" ||
-                   found->source == "library" || found->source == "cache") {
-            ++state.existing;
-        } else {
-            ++state.fetched;
+            interrupted();
+            break;
         }
         ++state.done;
+        if (found && !found->bytes.empty()) {
+            checked.artists.insert(artist);
+            failures = 0U;
+            state.fetched += report.network ? 1U : 0U;
+        } else if (found && !report.failed) {
+            checked.artists.insert(artist);
+            failures = 0U;
+        } else {
+            ++failures;
+            checked.failed_at = now_seconds();
+        }
+        // Said only once there is something to fetch.
         if (const auto now = std::chrono::steady_clock::now();
-            now - told >= fetch_report_interval) {
+            report.network && (!state.running || now - told >= fetch_report_interval)) {
+            state.running = true;
             told = now;
             tell_fetch(state);
         }
+        if (failures == failures_in_a_row) {
+            break;
+        }
         // Gently pace consecutive remote lookups (skipped when a custom HTTP
         // getter is injected in tests).
-        if (network_used && !getter_) {
+        if (report.network && !getter_) {
             for (int slice = 0; slice < 5 && !cancellation.is_cancellation_requested(); ++slice) {
                 std::this_thread::sleep_for(std::chrono::milliseconds{50});
             }
         }
     }
-    static_cast<void>(workspace_.save_engine_state(fetching_state_key, "0", now_ms()));
-    finish();
+    if (state.running) {
+        state.running = false;
+        tell_fetch(state);
+    }
 }
 
 void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImages& artist_images) {
@@ -1730,19 +1797,9 @@ void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImage
                                         found->bytes.size()}));
             return answer;
         });
-    dispatcher.on(
-        "artist_images.fetch", [&artist_images](const Json& params) -> core::Result<Json> {
-            const auto on = params.find("on");
-            if (on == params.end()) {
-                return encode(artist_images.fetch_state());
-            }
-            if (!on->is_boolean()) {
-                return core::fail(core::ErrorCode::invalid_argument, "on is true or false",
-                                  {{.key = "param", .value = "on"}});
-            }
-            return encode(on->get<bool>() ? artist_images.start_fetch()
-                                          : artist_images.stop_fetch());
-        });
+    dispatcher.on("artist_images.fetch", [&artist_images](const Json&) -> core::Result<Json> {
+        return encode(artist_images.fetch_state());
+    });
 }
 
 void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images) {

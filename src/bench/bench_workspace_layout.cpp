@@ -473,13 +473,6 @@ void BenchMainWindow::buildWorkspace() {
     // it would never be asked to show itself once one was added.
     connect(workspace_menu, &QMenu::aboutToShow, this, &BenchMainWindow::rebuildLibraryMenu);
     rebuildLibraryMenu();
-    auto* fetch_artist_images = workspace_menu->addAction(tr("Fetch missing artist images"));
-    fetch_artist_images->setObjectName(QStringLiteral("action-fetch-artist-images"));
-    connect(fetch_artist_images, &QAction::triggered, this, [this] {
-        if (auto* library = libraryOf(workspace_->libraryKey()); library != nullptr) {
-            library->browser().toggleFetchArtistImages();
-        }
-    });
     workspace_menu->addSeparator();
     auto* jump_playing = workspace_menu->addAction(tr("Jump to playing"));
     jump_playing->setObjectName(QStringLiteral("action-jump-to-playing"));

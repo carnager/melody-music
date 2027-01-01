@@ -342,8 +342,7 @@ class EnginePlayback final : public QObject {
     // An artist's photo was cached or saved on this engine (artist_image.changed,
     // level 43). Emitted on this object's thread.
     void artistImageChanged(const QString& artist);
-    // How its fetch of all missing photos stands, whoever started it
-    // (artist_images.fetching, level 56).
+    // How far it is in fetching the photos missing (artist_images.fetching).
     void artistImagesFetching(const engine::ArtistImageFetch& state);
 
   private:

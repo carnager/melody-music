@@ -117,6 +117,7 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
     read(QLatin1String(SettingsKeys::discogs_token_key), QString{});
     read(QLatin1String(SettingsKeys::fanart_api_key), QString{});
     read(QLatin1String(SettingsKeys::musicbrainz_server_key), QString{});
+    read(QLatin1String(SettingsKeys::artist_image_fetch_key), true);
     read(QLatin1String(SettingsKeys::artist_image_store_key), false);
     read(QLatin1String(SettingsKeys::artist_image_location_key), QStringLiteral("artist-folder"));
 

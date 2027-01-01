@@ -718,9 +718,11 @@ void configureTaggerLookups(engine::RemoteFileWork& work, bool include_cleared) 
     send(SettingsKeys::discogs_token_key, &engine::RemoteFileWork::set_discogs_token);
     send(SettingsKeys::fanart_api_key, &engine::RemoteFileWork::set_fanart_key);
     send(SettingsKeys::musicbrainz_server_key, &engine::RemoteFileWork::set_musicbrainz_server);
-    if (chosen.contains(QLatin1String(SettingsKeys::artist_image_store_key)) ||
+    if (chosen.contains(QLatin1String(SettingsKeys::artist_image_fetch_key)) ||
+        chosen.contains(QLatin1String(SettingsKeys::artist_image_store_key)) ||
         chosen.contains(QLatin1String(SettingsKeys::artist_image_location_key))) {
-        static_cast<void>(work.set_artist_image_storage(
+        static_cast<void>(work.set_artist_images(
+            chosen.value(QLatin1String(SettingsKeys::artist_image_fetch_key), true).toBool(),
             chosen.value(QLatin1String(SettingsKeys::artist_image_store_key), false).toBool(),
             chosen
                 .value(QLatin1String(SettingsKeys::artist_image_location_key),

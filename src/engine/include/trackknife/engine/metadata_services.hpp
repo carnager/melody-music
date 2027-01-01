@@ -124,9 +124,10 @@ class MetadataServices final {
 void register_metadata_service_jobs(JobCatalog& jobs, MetadataServices& services);
 
 // metadata_services.set {acoustid_client_key?, discogs_token?, fanart_key?,
-// musicbrainz_server?, artist_image_store?, artist_image_location?} keeps what
-// it is given (an empty key or address forgets it); metadata_services.status
-// answers {acoustid, discogs, fanart, musicbrainz_server, artist_image_store,
+// musicbrainz_server?, artist_image_fetch?, artist_image_store?,
+// artist_image_location?} keeps what it is given (an empty key or address
+// forgets it); metadata_services.status answers {acoustid, discogs, fanart,
+// musicbrainz_server, artist_image_fetch, artist_image_store,
 // artist_image_location}.
 void register_metadata_service_methods(protocol::Dispatcher& dispatcher, MetadataServices& services,
                                        ArtistImages* artist_images = nullptr);

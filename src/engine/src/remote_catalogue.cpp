@@ -323,12 +323,8 @@ RemoteCatalogue::fetch_artist_image(const std::string& artist, const bool force,
            !image->get_ref<const std::string&>().empty();
 }
 
-core::Result<ArtistImageFetch> RemoteCatalogue::artist_image_fetch(const std::optional<bool> on) {
-    auto params = Json::object();
-    if (on) {
-        params["on"] = *on;
-    }
-    return requests::call(connection(), "artist_images.fetch", std::move(params))
+core::Result<ArtistImageFetch> RemoteCatalogue::artist_image_fetch() {
+    return requests::call(connection(), "artist_images.fetch", Json::object())
         .transform(decode_artist_image_fetch);
 }
 

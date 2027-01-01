@@ -626,10 +626,12 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
                     {"fanart", services.has_fanart_key()},
                     {"musicbrainz_server", services.musicbrainz_server()}};
         if (artist_images != nullptr) {
+            answer["artist_image_fetch"] = artist_images->fetches_missing();
             answer["artist_image_store"] = artist_images->store_in_library();
             answer["artist_image_location"] =
                 artist_image_location_name(artist_images->storage_location());
         } else {
+            answer["artist_image_fetch"] = false;
             answer["artist_image_store"] = false;
             answer["artist_image_location"] =
                 artist_image_location_name(ArtistImageLocation::artist_folder);
@@ -643,6 +645,7 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
             const auto token = params.find("discogs_token");
             const auto fanart = params.find("fanart_key");
             const auto server = params.find("musicbrainz_server");
+            const auto fetch = params.find("artist_image_fetch");
             const auto store = params.find("artist_image_store");
             const auto location = params.find("artist_image_location");
             const auto given_str = [&params](const Json::const_iterator found) {
@@ -652,7 +655,7 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
                 return found != params.end() && found->is_boolean();
             };
             if (!given_str(key) && !given_str(token) && !given_str(fanart) && !given_str(server) &&
-                !given_bool(store) && !given_str(location)) {
+                !given_bool(fetch) && !given_bool(store) && !given_str(location)) {
                 return core::fail(core::ErrorCode::invalid_argument,
                                   "at least one metadata service setting is required",
                                   {{.key = "param", .value = "acoustid_client_key"}});
@@ -697,6 +700,15 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
                 if (auto kept = artist_images->set_storage_location(*parsed_location); !kept) {
                     return std::unexpected(std::move(kept.error()));
                 }
+            }
+            if (artist_images != nullptr && given_bool(fetch)) {
+                if (auto kept = artist_images->set_fetches_missing(fetch->get<bool>()); !kept) {
+                    return std::unexpected(std::move(kept.error()));
+                }
+            }
+            // A service with a key now may know the photos still missing.
+            if (artist_images != nullptr && (given_str(token) || given_str(fanart))) {
+                artist_images->look_again();
             }
             return status_json();
         });

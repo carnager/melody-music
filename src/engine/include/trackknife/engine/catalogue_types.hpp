@@ -17,19 +17,13 @@ struct CatalogueChange {
     bool everything{false};
 };
 
-// The engine's walk through the library's artists for the photos missing: how
-// far it is, or how the last one ended.
+// How far the engine is in fetching the photos its library's artists lack, or
+// how the last time ended.
 struct ArtistImageFetch {
     bool running{false};
     std::size_t done{0};
     std::size_t total{0};
     std::size_t fetched{0};
-    std::size_t existing{0};
-    std::size_t missing{0};
-    std::size_t failed{0};
-    bool cancelled{false};
-    // Why it ended early; empty when it did not.
-    std::string error{};
 };
 
 } // namespace trackknife::engine

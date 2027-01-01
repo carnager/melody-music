@@ -127,10 +127,6 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     connect(folders_button_, &QToolButton::clicked, this, &LocalLibraryPanel::showFolders);
     scan_button_ = icon_button(QStringLiteral("local-library-scan"), tr("Refresh"));
     connect(scan_button_, &QToolButton::clicked, browser_, &LibraryBrowser::toggleScan);
-    artist_fetch_button_ = icon_button(QStringLiteral("local-library-fetch-artist-images"),
-                                       tr("Fetch missing artist images"));
-    connect(artist_fetch_button_, &QToolButton::clicked, browser_,
-            &LibraryBrowser::toggleFetchArtistImages);
     refreshIcons();
     auto* library_view = new ui::LibraryTreeView(this);
     tree_ = library_view;
@@ -221,7 +217,6 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     status_row->setContentsMargins(0, 0, 0, 0);
     status_row->setSpacing(0);
     status_row->addWidget(status_, 1);
-    status_row->addWidget(artist_fetch_button_, 0, Qt::AlignTop);
     status_row->addWidget(scan_button_, 0, Qt::AlignTop);
     status_row->addWidget(folders_button_, 0, Qt::AlignTop);
     footer_layout->addLayout(status_row);
@@ -298,8 +293,6 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     connect(browser_, &LibraryBrowser::sourceChanged, this, show_source);
     connect(browser_, &LibraryBrowser::scanningChanged, this,
             &LocalLibraryPanel::refreshScanButton);
-    connect(browser_, &LibraryBrowser::fetchingArtistImagesChanged, this,
-            &LocalLibraryPanel::refreshArtistFetchButton);
     connect(browser_, &LibraryBrowser::rootsChanged, this, &LocalLibraryPanel::refreshRoots);
     connect(browser_, &LibraryBrowser::expandRequested, tree_,
             [this](const QModelIndex& index) { tree_->expand(index); });
@@ -378,7 +371,6 @@ void LocalLibraryPanel::refreshIcons() {
         folders_button_->setIcon(svgIcon(QStringLiteral(":/melody/panels/folder.svg"), palette()));
     }
     refreshScanButton();
-    refreshArtistFetchButton();
 }
 
 void LocalLibraryPanel::refreshScanButton() {
@@ -392,20 +384,6 @@ void LocalLibraryPanel::refreshScanButton() {
     scan_button_->setIcon(svgIcon(scanning ? QStringLiteral(":/melody/panels/x.svg")
                                            : QStringLiteral(":/melody/panels/refresh.svg"),
                                   palette()));
-}
-
-void LocalLibraryPanel::refreshArtistFetchButton() {
-    if (artist_fetch_button_ == nullptr) {
-        return;
-    }
-    const auto fetching = browser_->fetchingArtistImages();
-    artist_fetch_button_->setText(fetching ? tr("Stop") : tr("Fetch missing artist images"));
-    artist_fetch_button_->setToolTip(fetching ? tr("Stop fetching artist images")
-                                              : tr("Fetch missing artist images"));
-    artist_fetch_button_->setIcon(svgIcon(fetching
-                                              ? QStringLiteral(":/melody/panels/x.svg")
-                                              : QStringLiteral(":/melody/panels/image-down.svg"),
-                                          palette()));
 }
 
 void LocalLibraryPanel::changeEvent(QEvent* event) {
