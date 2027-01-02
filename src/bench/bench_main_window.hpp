@@ -281,6 +281,8 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
                            const ListTab& tab);
     void addLocateAction(QMenu& menu, const ListTab& tab, bool album, const QString& label);
     void addTransferMenu(QMenu& menu, const ListTab& tab, bool move, const QString& label);
+    // The lists that can take the source's tracks: the others of its engine.
+    void addListChoices(QMenu& menu, QTableView* source, bool move);
     // The plugins' actions, in the menu or the submenu asked for.
     void addTrackPluginActions(QMenu& menu, const std::function<QMenu*()>& submenu,
                                const ListTab& tab);

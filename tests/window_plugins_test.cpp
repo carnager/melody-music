@@ -111,6 +111,28 @@ void BenchMainWindowTest::Plugins::theTrackMenuHasWhatSettingsPutsInIt() {
                                  "Remove selected"};
     QCOMPARE(entries(), by_default);
 
+    // Copied and moved to the other lists of its engine, whose files they are.
+    for (const auto& [name, engine] : {std::pair{"here", ""}, std::pair{"elsewhere", "other"}}) {
+        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                             .name = name,
+                                                             .pinned = false,
+                                                             .dirty = false,
+                                                             .items = {},
+                                                             .engine = engine},
+                                   true);
+    }
+    for (const auto* name : {"bench-track-copy-menu", "bench-track-move-menu"}) {
+        QMenu menu;
+        window.fillTrackMenu(menu, *tab);
+        QStringList lists;
+        for (const auto* action : menu.findChild<QMenu*>(QLatin1String(name))->actions()) {
+            lists.push_back(action->text());
+        }
+        QVERIFY(lists.contains(QStringLiteral("here")));
+        QVERIFY(!lists.contains(QStringLiteral("mixed")));
+        QVERIFY(!lists.contains(QStringLiteral("elsewhere")));
+    }
+
     auto* settings = window.showSettingsDialog(SettingsPage::track_menu);
     const auto choose = [&settings](const QString& entry, const QString& place) {
         auto* choice = settings->findChild<QRadioButton*>(

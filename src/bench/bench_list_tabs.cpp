@@ -1402,16 +1402,22 @@ void BenchMainWindow::addTransferMenu(QMenu& menu, const ListTab& tab, const boo
                          });
     });
     lists->addSeparator();
+    addListChoices(*lists, view, move);
+}
+
+void BenchMainWindow::addListChoices(QMenu& menu, QTableView* source, const bool move) {
+    const auto engine = engineOfView(source);
     for (const auto& destination : workspace_->list_tabs_) {
-        if (destination.get() == &tab) {
+        // A list holds its engine's files only.
+        if (destination->view == source || EngineKey::of(destination->document) != engine) {
             continue;
         }
-        auto* choice = lists->addAction(displayText(destination->document.name));
-        connect(
-            choice, &QAction::triggered, this,
-            [this, view, move, id = QString::fromStdString(destination->document.id.to_string())] {
-                transferSelectedRows(view, id, move);
-            });
+        auto* choice = menu.addAction(displayText(destination->document.name));
+        connect(choice, &QAction::triggered, source,
+                [this, source, move,
+                 id = QString::fromStdString(destination->document.id.to_string())] {
+                    transferSelectedRows(source, id, move);
+                });
     }
 }
 
