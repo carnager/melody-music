@@ -122,6 +122,15 @@ void BenchMainWindowTest::Plugins::theTrackMenuHasWhatSettingsPutsInIt() {
                                "locate-artist", "lastfm", "copy"}) {
         choose(QLatin1String(hidden), QStringLiteral("hidden"));
     }
+    // Said of what the menu bar has not, and only once it is hidden.
+    const auto warned = [&settings](const QString& entry) {
+        const auto* note = settings->findChild<QLabel*>(
+            QStringLiteral("bench-settings-track-menu-%1-note").arg(entry));
+        return note != nullptr && note->isVisible();
+    };
+    QVERIFY(warned(QStringLiteral("copy")));
+    QVERIFY(!warned(QStringLiteral("move")));
+    QVERIFY(!warned(QStringLiteral("identify")));
     choose(QStringLiteral("rate"), QStringLiteral("menu"));
     choose(QStringLiteral("plugins-echo-share"), QStringLiteral("menu"));
     choose(QStringLiteral("sort"), QStringLiteral("submenu"));

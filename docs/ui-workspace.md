@@ -229,10 +229,10 @@ in **Edit**.
 
 **Settings › Track menu** puts each entry, every plugin's actions among them,
 in the menu itself, in its submenu, or nowhere. Entries keep their order, a
-submenu without entries is not shown, and **Play** always stays. Those marked
-*only here* are in no other menu. **Reset to default** brings the shipped menu
-back. **Link tracks** shows only where there is something to link: two or more
-tracks, or linked ones, of the list that plays.
+submenu without entries is not shown, and **Play** always stays. An entry hidden
+that is not in the menu bar either says so beside it. **Reset to default**
+brings the shipped menu back. **Link tracks** shows only where there is
+something to link: two or more tracks, or linked ones, of the list that plays.
 
 ## Keyboard
 

@@ -51,8 +51,8 @@ struct TrackMenuEntry {
     // None, the entry is always in the menu: one left empty could not be opened.
     const char* setting{nullptr};
     TrackMenuPlace by_default{TrackMenuPlace::menu};
-    // Hidden, no other menu and no key has it.
-    bool only_here{false};
+    // Else Settings says so once it is hidden.
+    bool in_menu_bar{true};
 
     [[nodiscard]] QString label() const;
     // In its submenu, whose name says the rest.
@@ -62,11 +62,18 @@ struct TrackMenuEntry {
 
 inline constexpr std::array track_menu_entries{
     TrackMenuEntry{.item = TrackMenuItem::play, .section = 0},
-    TrackMenuEntry{
-        .item = TrackMenuItem::play_next, .section = 0, .setting = "track-menu/play-next"},
-    TrackMenuEntry{.item = TrackMenuItem::up_next, .section = 0, .setting = "track-menu/up-next"},
-    TrackMenuEntry{
-        .item = TrackMenuItem::link, .section = 0, .setting = "track-menu/link", .only_here = true},
+    TrackMenuEntry{.item = TrackMenuItem::play_next,
+                   .section = 0,
+                   .setting = "track-menu/play-next",
+                   .in_menu_bar = false},
+    TrackMenuEntry{.item = TrackMenuItem::up_next,
+                   .section = 0,
+                   .setting = "track-menu/up-next",
+                   .in_menu_bar = false},
+    TrackMenuEntry{.item = TrackMenuItem::link,
+                   .section = 0,
+                   .setting = "track-menu/link",
+                   .in_menu_bar = false},
     TrackMenuEntry{.item = TrackMenuItem::edit_tags,
                    .section = 1,
                    .group = TrackMenuGroup::tools,
@@ -90,12 +97,14 @@ inline constexpr std::array track_menu_entries{
                    .section = 1,
                    .group = TrackMenuGroup::rate,
                    .setting = "track-menu/rate",
-                   .by_default = TrackMenuPlace::submenu},
+                   .by_default = TrackMenuPlace::submenu,
+                   .in_menu_bar = false},
     TrackMenuEntry{.item = TrackMenuItem::rate_album,
                    .section = 1,
                    .group = TrackMenuGroup::rate,
                    .setting = "track-menu/rate-album",
-                   .by_default = TrackMenuPlace::submenu},
+                   .by_default = TrackMenuPlace::submenu,
+                   .in_menu_bar = false},
     TrackMenuEntry{.item = TrackMenuItem::locate_artist,
                    .section = 2,
                    .group = TrackMenuGroup::locate,
@@ -110,23 +119,23 @@ inline constexpr std::array track_menu_entries{
                    .section = 2,
                    .group = TrackMenuGroup::list,
                    .setting = "track-menu/copy",
-                   .only_here = true},
+                   .in_menu_bar = false},
     TrackMenuEntry{.item = TrackMenuItem::move,
                    .section = 2,
                    .group = TrackMenuGroup::list,
                    .setting = "track-menu/move",
-                   .only_here = true},
+                   .in_menu_bar = false},
     TrackMenuEntry{.item = TrackMenuItem::plugin_actions,
                    .section = 2,
                    .group = TrackMenuGroup::plugins,
                    .by_default = TrackMenuPlace::submenu,
-                   .only_here = true},
+                   .in_menu_bar = false},
     TrackMenuEntry{.item = TrackMenuItem::lastfm,
                    .section = 2,
                    .group = TrackMenuGroup::plugins,
                    .setting = "track-menu/lastfm",
                    .by_default = TrackMenuPlace::submenu,
-                   .only_here = true},
+                   .in_menu_bar = false},
     TrackMenuEntry{.item = TrackMenuItem::remove,
                    .section = 3,
                    .group = TrackMenuGroup::list,

@@ -664,8 +664,7 @@ QWidget* SettingsDialog::trackMenuPage() {
     auto* layout = pageLayout(page);
     layout->addWidget(settingsNote(
         tr("What a right-click on a list's tracks offers: in the menu itself, in one of its "
-           "submenus, or not at all. What is hidden keeps its key and its place in the other "
-           "menus; what only this menu has is marked."),
+           "submenus, or not at all."),
         page));
 
     auto* card = new SectionCard({}, page);
@@ -687,13 +686,10 @@ QWidget* SettingsDialog::trackMenuPage() {
     // `key` empty, the entry stays in the menu; `when`, the setting without
     // which there is no such entry.
     const auto add = [&](const QString& name, const QString& key, const TrackMenuGroup group,
-                         const TrackMenuPlace by_default, const bool only_here,
+                         const TrackMenuPlace by_default, const bool in_menu_bar,
                          const QString& when = {}) {
         auto* label = new QLabel(name, card);
         label->setTextFormat(Qt::PlainText);
-        if (only_here) {
-            label->setText(tr("%1  (only here)").arg(name));
-        }
         grid->addWidget(label, line, 0);
         std::vector<QWidget*> row{label};
         auto* places = new QButtonGroup(label);
@@ -737,6 +733,19 @@ QWidget* SettingsDialog::trackMenuPage() {
         if (!key.isEmpty()) {
             defaults.insert(key, trackMenuPlaceId(by_default));
         }
+        if (!in_menu_bar) {
+            // Said once it is hidden, when it matters.
+            auto* note = settingsNote(tr("Not in the menu bar"), card);
+            note->setObjectName(
+                QStringLiteral("bench-settings-%1-note").arg(QString{key}.replace(u'/', u'-')));
+            note->setWordWrap(false);
+            grid->addWidget(note, line, 4);
+            syncs_.push_back([this, note, key, when] {
+                note->setVisible(session_->value(key).toString() ==
+                                     trackMenuPlaceId(TrackMenuPlace::hidden) &&
+                                 (when.isEmpty() || session_->value(when).toBool()));
+            });
+        }
         if (!when.isEmpty()) {
             syncs_.push_back([this, row, when] {
                 for (auto* widget : row) {
@@ -756,7 +765,7 @@ QWidget* SettingsDialog::trackMenuPage() {
         }
         if (entry.item != TrackMenuItem::plugin_actions) {
             add(entry.label(), QLatin1String(entry.setting), entry.group, entry.by_default,
-                entry.only_here);
+                entry.in_menu_bar);
             continue;
         }
         for (const auto& found : discoverPlugins()) {
@@ -766,7 +775,7 @@ QWidget* SettingsDialog::trackMenuPage() {
             for (const auto& action : found.plugin->actions) {
                 add(tr("%1: %2").arg(found.plugin->title, action.label),
                     pluginActionMenuKey(found.name, action.id), entry.group, entry.by_default,
-                    entry.only_here, pluginEnabledKey(found.name));
+                    entry.in_menu_bar, pluginEnabledKey(found.name));
             }
         }
     }
