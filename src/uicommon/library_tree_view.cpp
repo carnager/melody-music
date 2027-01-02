@@ -19,7 +19,6 @@
 #include <QToolTip>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <utility>
 
@@ -40,8 +39,12 @@ void LibraryTreeView::setActionCallback(std::function<void(const QModelIndex&, i
     action_callback_ = std::move(callback);
 }
 
-void LibraryTreeView::setActionLabels(std::array<QString, 3> labels) {
-    action_labels_ = std::move(labels);
+void LibraryTreeView::setActions(std::vector<Action> actions, const int icon_extent) {
+    actions_ = std::move(actions);
+    action_icon_extent_ = icon_extent;
+    hover_action_ = -1;
+    pressed_action_ = -1;
+    viewport()->update();
 }
 
 void LibraryTreeView::setActionsAvailable(std::function<bool(const QModelIndex&)> available) {
@@ -49,7 +52,8 @@ void LibraryTreeView::setActionsAvailable(std::function<bool(const QModelIndex&)
 }
 
 bool LibraryTreeView::actionsAvailable(const QModelIndex& index) const {
-    return index.isValid() && (!actions_available_ || actions_available_(index));
+    return index.isValid() && !actions_.empty() &&
+           (!actions_available_ || actions_available_(index));
 }
 
 QModelIndex LibraryTreeView::hoverIndex() const { return hover_index_; }
@@ -68,13 +72,13 @@ void LibraryTreeView::completePendingExpansions() {
 
 void LibraryTreeView::cancelPendingExpansions() { pending_expansions_.clear(); }
 
-QRect LibraryTreeView::actionRect(const QRect& row_rect, const int action) {
-    constexpr int action_count = 3;
-    constexpr int action_extent = 24;
+QRect LibraryTreeView::actionRect(const QRect& row_rect, const int action) const {
     constexpr int right_margin = 4;
-    const auto left = row_rect.right() + 1 - right_margin - action_count * action_extent;
-    return {left + action * action_extent, row_rect.center().y() - action_extent / 2, action_extent,
-            action_extent};
+    const auto width = action_icon_extent_ + 12;
+    const auto height = std::min(width, row_rect.height());
+    const auto left =
+        row_rect.right() + 1 - right_margin - static_cast<int>(actions_.size()) * width;
+    return {left + action * width, row_rect.center().y() - height / 2, width, height};
 }
 
 void LibraryTreeView::mousePressEvent(QMouseEvent* event) {
@@ -135,7 +139,7 @@ void LibraryTreeView::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton && pressed_action_ >= 0) {
         if (!drag_started_ && same_press && within_click_distance && action == pressed_action_ &&
             action_callback_) {
-            action_callback_(index, action);
+            action_callback_(index, actions_[static_cast<std::size_t>(action)].id);
         }
         event->accept();
         return;
@@ -185,7 +189,7 @@ bool LibraryTreeView::viewportEvent(QEvent* event) {
         const auto index = indexAt(help->pos());
         const auto action = actionAt(index, help->pos());
         if (action >= 0) {
-            QToolTip::showText(help->globalPos(), action_labels_[static_cast<std::size_t>(action)],
+            QToolTip::showText(help->globalPos(), actions_[static_cast<std::size_t>(action)].label,
                                this, actionRect(visualRect(index), action));
             return true;
         }
@@ -228,7 +232,7 @@ int LibraryTreeView::actionAt(const QModelIndex& index, const QPoint& position) 
         return -1;
     }
     const auto row_rect = visualRect(index);
-    for (int action = 0; action < 3; ++action) {
+    for (int action = 0; action < static_cast<int>(actions_.size()); ++action) {
         if (actionRect(row_rect, action).contains(position)) {
             return action;
         }
@@ -237,10 +241,8 @@ int LibraryTreeView::actionAt(const QModelIndex& index, const QPoint& position) 
 }
 
 LibraryTreeDelegate::LibraryTreeDelegate(
-    LibraryTreeView* view, std::array<QIcon, 3> action_icons,
-    std::function<Presentation(const QModelIndex&)> presentation)
-    : QStyledItemDelegate(view), view_(view), action_icons_(std::move(action_icons)),
-      presentation_(std::move(presentation)) {}
+    LibraryTreeView* view, std::function<Presentation(const QModelIndex&)> presentation)
+    : QStyledItemDelegate(view), view_(view), presentation_(std::move(presentation)) {}
 
 bool LibraryTreeDelegate::shouldShowRowTooltip(const QModelIndex& index, const QRect& row_rect,
                                                const QFont& font) const {
@@ -255,7 +257,7 @@ bool LibraryTreeDelegate::shouldShowRowTooltip(const QModelIndex& index, const Q
     auto content = row_rect.adjusted(5, 2, -8, -2);
     content.setLeft(content.left() + icon_extent + 8);
     if (view_ != nullptr && view_->actionsAvailable(index)) {
-        content.setRight(LibraryTreeView::actionRect(row_rect, 0).left() - 5);
+        content.setRight(view_->actionRect(row_rect, 0).left() - 5);
     }
     const int available = std::max(0, content.width());
     const QFontMetrics primary_metrics{font};
@@ -420,7 +422,7 @@ void LibraryTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     }
     content.setLeft(icon_rect.right() + (is_track ? 6 : 8));
     if (show_actions) {
-        content.setRight(LibraryTreeView::actionRect(item.rect, 0).left() - 5);
+        content.setRight(view_->actionRect(item.rect, 0).left() - 5);
     }
 
     const auto foreground = item.palette.color(QPalette::Text);
@@ -469,8 +471,9 @@ void LibraryTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     if (!show_actions) {
         return;
     }
-    for (int action = 0; action < 3; ++action) {
-        const auto action_rect = LibraryTreeView::actionRect(item.rect, action);
+    const auto& actions = view_->actions();
+    for (int action = 0; action < static_cast<int>(actions.size()); ++action) {
+        const auto action_rect = view_->actionRect(item.rect, action);
         const bool hovered = view_->hoverIndex() == index && view_->hoverAction() == action;
         if (hovered) {
             auto fill = item.palette.color(QPalette::Highlight);
@@ -482,8 +485,11 @@ void LibraryTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
             painter->drawRoundedRect(action_rect.adjusted(2, 2, -2, -2), 4.0, 4.0);
             painter->restore();
         }
-        const auto action_icon_rect = action_rect.adjusted(6, 6, -6, -6);
-        action_icons_[static_cast<std::size_t>(action)].paint(
+        // As wide as high, in a button a low row cut short too.
+        const auto extent = action_rect.width() - 12;
+        const QRect action_icon_rect{action_rect.center().x() - extent / 2,
+                                     action_rect.center().y() - extent / 2, extent, extent};
+        actions[static_cast<std::size_t>(action)].icon.paint(
             painter, action_icon_rect, Qt::AlignCenter,
             item.state.testFlag(QStyle::State_Enabled) ? QIcon::Normal : QIcon::Disabled);
     }

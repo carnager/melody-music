@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "workspace/settings_session.hpp"
+#include "workspace/library_buttons.hpp"
 
 #include "workspace/plugins.hpp"
 
@@ -53,6 +54,10 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
     read(notifications_background_key, false);
     read(panel_animations_key, true);
     read(coloured_initials_key, false);
+    for (const auto& button : library_buttons) {
+        read(QLatin1String(button.setting), button.shown_by_default);
+    }
+    read(QLatin1String(library_button_size_key), library_button_size_default);
     read(QLatin1String(color_scheme_key), QLatin1String(system_theme_id));
     if (const auto chosen = values_.value(QLatin1String(color_scheme_key)).toString();
         std::ranges::none_of(colorSchemes(),
@@ -194,6 +199,13 @@ std::vector<SettingsSession::Choice> SettingsSession::interfaceScales() {
              QString::number(scale)});
     }
     return choices;
+}
+
+std::vector<SettingsSession::Choice> SettingsSession::libraryButtonSizes() {
+    return {{QStringLiteral("Small"), 10},
+            {QStringLiteral("Normal"), library_button_size_default},
+            {QStringLiteral("Large"), 16},
+            {QStringLiteral("Very large"), 20}};
 }
 
 std::vector<SettingsSession::Choice> SettingsSession::ratingScales() {

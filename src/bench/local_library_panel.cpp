@@ -4,6 +4,7 @@
 #include "bench/trackknife_style.hpp"
 
 #include "bench/library_views_dialog.hpp"
+#include "workspace/library_buttons.hpp"
 #include "workspace/library_view_definitions.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
@@ -52,13 +53,15 @@ namespace {
 
 constexpr int entry_role = library_entry_role;
 
-std::array<QIcon, 3> libraryActionIcons(const QWidget* widget) {
-    return {QIcon::fromTheme(QStringLiteral("list-add"),
-                             widget->style()->standardIcon(QStyle::SP_DialogOpenButton)),
-            QIcon::fromTheme(QStringLiteral("go-next"),
-                             widget->style()->standardIcon(QStyle::SP_ArrowRight)),
-            QIcon::fromTheme(QStringLiteral("media-playback-start"),
-                             widget->style()->standardIcon(QStyle::SP_MediaPlay))};
+QIcon libraryIcon(const LibraryButton& button, const QWidget* widget) {
+    // Where the icon theme has none.
+    const auto standard = button.action == LocalLibraryAction::next ||
+                                  button.action == LocalLibraryAction::request_next
+                              ? QStyle::SP_ArrowRight
+                          : button.action == LocalLibraryAction::replace
+                              ? QStyle::SP_MediaPlay
+                              : QStyle::SP_DialogOpenButton;
+    return QIcon::fromTheme(QLatin1String(button.icon), widget->style()->standardIcon(standard));
 }
 
 } // namespace
@@ -128,8 +131,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     scan_button_ = icon_button(QStringLiteral("local-library-scan"), tr("Refresh"));
     connect(scan_button_, &QToolButton::clicked, browser_, &LibraryBrowser::toggleScan);
     refreshIcons();
-    auto* library_view = new ui::LibraryTreeView(this);
-    tree_ = library_view;
+    tree_ = new ui::LibraryTreeView(this);
     tree_->setObjectName(QStringLiteral("local-library-tree"));
     tree_->setAccessibleName(tr("Local artists, albums, and tracks"));
     tree_->setHeaderHidden(true);
@@ -138,13 +140,11 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     tree_->setDragDropMode(QAbstractItemView::DragOnly);
     tree_->setDefaultDropAction(Qt::CopyAction);
     tree_->setExpandsOnDoubleClick(false);
-    library_view->setActionLabels({tr("Append to current list"), tr("Insert next in current list"),
-                                   tr("Replace list and play")});
-    library_view->setActionsAvailable([](const QModelIndex& index) {
+    tree_->setActionsAvailable([](const QModelIndex& index) {
         return index.data(entry_role).isValid() &&
                index.data(entry_role).value<persistence::LibraryEntry>().available > 0U;
     });
-    library_view->setActionCallback([this](const QModelIndex& index, int action) {
+    tree_->setActionCallback([this](const QModelIndex& index, int action) {
         if (!index.data(entry_role).isValid()) {
             return;
         }
@@ -155,25 +155,22 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
         browser_->request(tree_->selectionModel()->selectedRows(), action);
     });
     tree_->setItemDelegate(
-        delegate_ = new ui::LibraryTreeDelegate(
-            library_view, libraryActionIcons(this), [](const QModelIndex& index) {
-                const auto value = index.data(entry_role);
-                const auto entry = value.value<persistence::LibraryEntry>();
-                return ui::LibraryTreeDelegate::Presentation{
-                    .track = value.isValid() && entry.kind == persistence::LibraryEntryKind::track,
-                    .album = value.isValid() && entry.kind == persistence::LibraryEntryKind::album,
-                    .root = !index.parent().isValid(),
-                    .artist =
-                        value.isValid() && entry.kind == persistence::LibraryEntryKind::artist,
-                    .group = value.isValid() && entry.kind == persistence::LibraryEntryKind::group,
-                    .secondary = index.data(ui::LibraryTreeDelegate::secondaryTextRole).toString(),
-                    .count =
-                        value.isValid() && (entry.kind == persistence::LibraryEntryKind::artist ||
-                                            entry.kind == persistence::LibraryEntryKind::group)
-                            ? QString::number(entry.albums)
-                            : QString{},
-                    .album_rating = value.isValid() ? entry.rating : 0U};
-            }));
+        delegate_ = new ui::LibraryTreeDelegate(tree_, [](const QModelIndex& index) {
+            const auto value = index.data(entry_role);
+            const auto entry = value.value<persistence::LibraryEntry>();
+            return ui::LibraryTreeDelegate::Presentation{
+                .track = value.isValid() && entry.kind == persistence::LibraryEntryKind::track,
+                .album = value.isValid() && entry.kind == persistence::LibraryEntryKind::album,
+                .root = !index.parent().isValid(),
+                .artist = value.isValid() && entry.kind == persistence::LibraryEntryKind::artist,
+                .group = value.isValid() && entry.kind == persistence::LibraryEntryKind::group,
+                .secondary = index.data(ui::LibraryTreeDelegate::secondaryTextRole).toString(),
+                .count = value.isValid() && (entry.kind == persistence::LibraryEntryKind::artist ||
+                                             entry.kind == persistence::LibraryEntryKind::group)
+                             ? QString::number(entry.albums)
+                             : QString{},
+                .album_rating = value.isValid() ? entry.rating : 0U};
+        }));
     applyAppearance();
     tree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -305,9 +302,9 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
                 }
             });
     connect(browser_, &LibraryBrowser::reloadStarted, tree_,
-            [library_view] { library_view->cancelPendingExpansions(); });
+            [this] { tree_->cancelPendingExpansions(); });
     connect(browser_, &LibraryBrowser::levelLoaded, tree_,
-            [library_view] { library_view->completePendingExpansions(); });
+            [this] { tree_->completePendingExpansions(); });
     connect(browser_, &LibraryBrowser::coverLoaded, tree_, [this] { tree_->viewport()->update(); });
     connect(browser_, &LibraryBrowser::artistImageLoaded, tree_,
             [this] { tree_->viewport()->update(); });
@@ -346,6 +343,15 @@ void LocalLibraryPanel::applyAppearance() {
         delegate_->setColouredInitials(coloured);
         tree_->viewport()->update();
     }
+    std::vector<ui::LibraryTreeView::Action> actions;
+    for (const auto& button : library_buttons) {
+        if (button.shown()) {
+            actions.push_back({.id = static_cast<int>(button.action),
+                               .icon = libraryIcon(button, this),
+                               .label = button.label()});
+        }
+    }
+    tree_->setActions(std::move(actions), libraryButtonSize());
 }
 
 bool LocalLibraryPanel::colouredInitials() const noexcept { return delegate_->colouredInitials(); }
@@ -453,16 +459,9 @@ void LocalLibraryPanel::showContextMenu(const QPoint& position) {
     auto* menu = new QMenu(tree_);
     menu->setObjectName(QStringLiteral("local-library-context-menu"));
     menu->setAttribute(Qt::WA_DeleteOnClose);
-    const std::array labels{tr("Append to current list"), tr("Insert next in current list"),
-                            tr("Replace list and play"),  tr("Open in new tab"),
-                            tr("Play next (Up Next)"),    tr("Add to Up Next")};
-    const auto icons = libraryActionIcons(this);
-    for (int action = 0; action < static_cast<int>(labels.size()); ++action) {
-        auto* command = menu->addAction(
-            action < 3    ? icons[static_cast<std::size_t>(action)]
-            : action == 3 ? QIcon::fromTheme(QStringLiteral("tab-new"))
-                          : QIcon::fromTheme(QStringLiteral("media-playlist-append")),
-            labels[static_cast<std::size_t>(action)]);
+    for (int action = 0; action < static_cast<int>(library_buttons.size()); ++action) {
+        const auto& button = libraryButton(static_cast<LocalLibraryAction>(action));
+        auto* command = menu->addAction(libraryIcon(button, this), button.label());
         command->setObjectName(QStringLiteral("action-local-library-%1").arg(action));
         command->setEnabled(available);
         connect(command, &QAction::triggered, this, [this, entries, action] {

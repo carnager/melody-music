@@ -7,30 +7,37 @@
 #include <QStyledItemDelegate>
 #include <QTreeView>
 
-#include <array>
 #include <functional>
 #include <vector>
 
 namespace trackknife::ui {
 
-// The library tree: artists, albums and tracks, with three inline actions on
-// hover -- append, add next, and replace-and-play. What a row looks like is
-// the model's business, supplied through the delegate's presentation.
+// The library tree: artists, albums and tracks, with buttons on the row under
+// the mouse. What a row looks like is the model's business, supplied through
+// the delegate's presentation.
 class LibraryTreeView final : public QTreeView {
   public:
     explicit LibraryTreeView(QWidget* parent = nullptr);
 
+    // A button, and what the callback is told when it is pressed.
+    struct Action {
+        int id{0};
+        QIcon icon;
+        QString label;
+    };
+    void setActions(std::vector<Action> actions, int icon_extent);
+    [[nodiscard]] const std::vector<Action>& actions() const noexcept { return actions_; }
     void setActionCallback(std::function<void(const QModelIndex&, int)> callback);
-    void setActionLabels(std::array<QString, 3> labels);
     void setActionsAvailable(std::function<bool(const QModelIndex&)> available);
     [[nodiscard]] bool actionsAvailable(const QModelIndex& index) const;
 
     [[nodiscard]] QModelIndex hoverIndex() const;
+    // By place among actions(); -1 over none.
     [[nodiscard]] int hoverAction() const noexcept;
     void completePendingExpansions();
     void cancelPendingExpansions();
 
-    [[nodiscard]] static QRect actionRect(const QRect& row_rect, int action);
+    [[nodiscard]] QRect actionRect(const QRect& row_rect, int action) const;
 
   protected:
     void mousePressEvent(QMouseEvent* event) override;
@@ -56,8 +63,8 @@ class LibraryTreeView final : public QTreeView {
     bool drag_started_{false};
     std::function<void(const QModelIndex&, int)> action_callback_;
     std::function<bool(const QModelIndex&)> actions_available_;
-    std::array<QString, 3> action_labels_{QStringLiteral("Append"), QStringLiteral("Play next"),
-                                          QStringLiteral("Replace and play")};
+    std::vector<Action> actions_;
+    int action_icon_extent_{12};
 };
 
 class LibraryTreeDelegate final : public QStyledItemDelegate {
@@ -79,7 +86,7 @@ class LibraryTreeDelegate final : public QStyledItemDelegate {
         // Painted as stars over the album cover when non-zero.
         unsigned album_rating{0U};
     };
-    LibraryTreeDelegate(LibraryTreeView* view, std::array<QIcon, 3> action_icons,
+    LibraryTreeDelegate(LibraryTreeView* view,
                         std::function<Presentation(const QModelIndex&)> presentation);
 
     [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem& option,
@@ -95,7 +102,6 @@ class LibraryTreeDelegate final : public QStyledItemDelegate {
 
   private:
     LibraryTreeView* view_;
-    std::array<QIcon, 3> action_icons_;
     std::function<Presentation(const QModelIndex&)> presentation_;
     bool coloured_initials_{false};
 };

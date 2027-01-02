@@ -28,6 +28,7 @@ class QTreeView;
 
 namespace trackknife::ui {
 class LibraryTreeDelegate;
+class LibraryTreeView;
 } // namespace trackknife::ui
 
 namespace trackknife::bench {
@@ -51,8 +52,8 @@ class LocalLibraryPanel final : public QWidget {
     void refreshLibrary() { browser_->refreshLibrary(); }
     // Puts the cursor in the search field, its text selected to type over.
     void focusSearch();
-    // The artists' initials on tiles of their names' colours, as the setting
-    // says -- read again once Settings is saved.
+    // The artists' initials on tiles of their names' colours and the rows'
+    // buttons, as the settings say -- read again once Settings is saved.
     void applyAppearance();
     [[nodiscard]] bool colouredInitials() const noexcept;
     void stop();
@@ -120,7 +121,7 @@ class LocalLibraryPanel final : public QWidget {
     QLineEdit* search_{nullptr};
     QCheckBox* query_toggle_{nullptr};
     QLabel* query_error_{nullptr};
-    QTreeView* tree_{nullptr};
+    ui::LibraryTreeView* tree_{nullptr};
     ui::LibraryTreeDelegate* delegate_{nullptr};
     QLabel* status_{nullptr};
     QLabel* unreadable_link_{nullptr};

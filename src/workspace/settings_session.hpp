@@ -46,6 +46,7 @@ class SettingsSession final : public QObject {
     // The system's colours, or Trackknife's light or dark scheme.
     [[nodiscard]] static std::vector<Choice> colorSchemes();
     [[nodiscard]] static std::vector<Choice> interfaceScales();
+    [[nodiscard]] static std::vector<Choice> libraryButtonSizes();
     // What to say under the backup tag's name: why it cannot hold
     // the copy, a warning when it is an official tag whose content the copy
     // replaces, or nothing.

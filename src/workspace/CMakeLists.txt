@@ -50,6 +50,7 @@ qt_add_library(
     identify_session.hpp
     field_filter.hpp
     library_browser.cpp
+    library_buttons.cpp
     library_tree_model.cpp
     library_tree_model.hpp
     library_view_definitions.cpp

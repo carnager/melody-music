@@ -26,7 +26,9 @@ Drag artists, albums, or tracks into a list's contents to copy them
 at the insertion marker. Ctrl/Shift selects multiple entries. Right-click
 offers **Append to current list**, **Insert next in current list**,
 **Replace list and play**, **Open in new tab**, and branch **Expand/Collapse**.
-Append, insert-next, and replace/play are also available as inline row buttons.
+The row under the mouse has buttons for the first three and for **Add to Up
+Next**. **Settings › General › Library buttons** chooses which of the menu's
+commands have one -- none, if you like -- and how large they are.
 Insert next follows the playing row in that list, otherwise the selected row or
 the beginning of an unselected list.
 

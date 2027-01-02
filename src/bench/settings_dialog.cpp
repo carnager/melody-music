@@ -11,6 +11,7 @@
 #include "uicommon/colour_mix.hpp"
 #include "workspace/color_scheme.hpp"
 #include "workspace/interface_scale.hpp"
+#include "workspace/library_buttons.hpp"
 #include "workspace/plugins.hpp"
 
 #include <QAbstractButton>
@@ -24,6 +25,7 @@
 #include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QKeySequenceEdit>
 #include <QLabel>
@@ -577,6 +579,34 @@ QWidget* SettingsDialog::generalPage() {
     appearance_form->addRow(QString{}, coloured_initials);
     appearance_card->bodyLayout()->addLayout(appearance_form);
     general_layout->addWidget(appearance_card);
+
+    auto* buttons_card = new SectionCard(QStringLiteral("Library buttons"), general);
+    buttons_card->bodyLayout()->addWidget(settingsNote(
+        QStringLiteral("Shown on the library's row under the mouse. The row's menu always has "
+                       "them all."),
+        buttons_card));
+    auto* buttons_grid = new QGridLayout;
+    buttons_grid->setHorizontalSpacing(24);
+    for (std::size_t at = 0; at < library_buttons.size(); ++at) {
+        const auto& button = library_buttons[at];
+        auto* shown = new QCheckBox(button.label(), buttons_card);
+        shown->setObjectName(QStringLiteral("bench-settings-") +
+                             QString::fromLatin1(button.setting).section(u'/', -1));
+        shown->setIcon(QIcon::fromTheme(QLatin1String(button.icon)));
+        bind(shown, button.setting);
+        const auto half = static_cast<int>(library_buttons.size() + 1U) / 2;
+        const auto place = static_cast<int>(at);
+        buttons_grid->addWidget(shown, place % half, place / half);
+    }
+    buttons_grid->setColumnStretch(2, 1);
+    buttons_card->bodyLayout()->addLayout(buttons_grid);
+    auto* button_size = new QComboBox(buttons_card);
+    button_size->setObjectName(QStringLiteral("bench-settings-library-button-size"));
+    bind(button_size, SettingsSession::libraryButtonSizes(), library_button_size_key);
+    auto* button_size_form = new QFormLayout;
+    button_size_form->addRow(QStringLiteral("Size:"), button_size);
+    buttons_card->bodyLayout()->addLayout(button_size_form);
+    general_layout->addWidget(buttons_card);
 
     auto* desktop_card = new SectionCard(QStringLiteral("Desktop notifications"), general);
     auto* notifications = new QCheckBox(QStringLiteral("Track-change notifications"), desktop_card);

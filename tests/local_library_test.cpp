@@ -22,6 +22,7 @@
 #include "uicommon/local_artwork.hpp"
 #include "uicommon/local_files_mime_data.hpp"
 #include "uicommon/queue_table_view.hpp"
+#include "workspace/library_buttons.hpp"
 #include "workspace/preset_service.hpp"
 
 #include <QAction>
@@ -1558,12 +1559,15 @@ void LocalLibraryTest::dragResolvesUnloadedPagesAndRawPaths() {
                     .contains(QStringLiteral("Test album")));
     const auto album = tree->model()->index(0, 0, artist);
     std::vector<persistence::LibraryEntry> selected;
+    auto expected = LocalLibraryAction::append;
     connect(&panel, &LocalLibraryPanel::actionRequested, &panel,
             [&](std::vector<persistence::LibraryEntry> entries, LocalLibraryAction action) {
-                QCOMPARE(action, LocalLibraryAction::append);
+                QCOMPARE(action, expected);
                 selected = std::move(entries);
             });
-    const auto action_rect = ui::LibraryTreeView::actionRect(tree->visualRect(album), 0);
+    auto* library_tree = dynamic_cast<ui::LibraryTreeView*>(tree);
+    QVERIFY(library_tree);
+    const auto action_rect = library_tree->actionRect(tree->visualRect(album), 0);
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, action_rect.center());
     QCOMPARE(selected.size(), 1U);
     QCOMPARE(selected.front().kind, persistence::LibraryEntryKind::album);
@@ -1574,6 +1578,34 @@ void LocalLibraryTest::dragResolvesUnloadedPagesAndRawPaths() {
     QCOMPARE(tree->selectionModel()->selectedRows().size(), 2);
     QCOMPARE(selected.size(), 1U);
     QCOMPARE(selected.front().kind, persistence::LibraryEntryKind::artist);
+    // The buttons Settings has chosen, each doing what it says wherever it
+    // stands, and a larger one filling no more than its row.
+    {
+        QSettings settings;
+        for (const auto& button : library_buttons) {
+            settings.setValue(QLatin1String(button.setting), false);
+        }
+        panel.applyAppearance();
+        QVERIFY(library_tree->actions().empty());
+        QVERIFY(!library_tree->actionsAvailable(album));
+        expected = LocalLibraryAction::request_end;
+        settings.setValue(QLatin1String(libraryButton(expected).setting), true);
+        settings.setValue(QLatin1String(library_button_size_key), 20);
+        panel.applyAppearance();
+        QCOMPARE(library_tree->actions().size(), 1U);
+        const auto row = tree->visualRect(album);
+        const auto large = library_tree->actionRect(row, 0);
+        QVERIFY(large.width() > action_rect.width());
+        QVERIFY(row.contains(large));
+        selected.clear();
+        QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, large.center());
+        QCOMPARE(selected.size(), 1U);
+        for (const auto& button : library_buttons) {
+            settings.remove(QLatin1String(button.setting));
+        }
+        settings.remove(QLatin1String(library_button_size_key));
+        panel.applyAppearance();
+    }
     std::filesystem::rename(root, base / "offline");
     persistence::LibraryScanProgress offline;
     QVERIFY(library->scan({}, offline));
