@@ -23,7 +23,7 @@ QString LibraryButton::label() const {
     case LocalLibraryAction::new_list:
         return tr("Open in new tab");
     case LocalLibraryAction::request_next:
-        return tr("Play next (Up Next)");
+        return tr("Play next");
     case LocalLibraryAction::request_end:
         return tr("Add to Up Next");
     }

@@ -21,6 +21,7 @@
 #include "bench/plugin_status_button.hpp"
 #include "trackknife/engine/artist_images.hpp"
 #include "trackknife/query/tkq.hpp"
+#include "uicommon/queue_table_view.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
 #include "workspace/sources.hpp"
@@ -79,36 +80,69 @@ void BenchMainWindow::buildPluginTriggers() {
     menu->menuAction()->setVisible(!menu->isEmpty());
 }
 
-void BenchMainWindow::addPluginActions(
-    QMenu* menu, std::function<void(const Plugin&, const PluginAction&)> run) {
+void BenchMainWindow::addPluginAction(QMenu* menu, const Plugin& plugin, const PluginAction& action,
+                                      const RunPluginAction& run) {
+    auto* entry = menu->addAction(action.label);
+    entry->setObjectName(QStringLiteral("action-plugin-%1-%2").arg(plugin.name, action.id));
+    entry->setToolTip(plugin.description.isEmpty() ? plugin.title : plugin.description);
+    connect(entry, &QAction::triggered, this, [run, plugin, action] { run(plugin, action); });
+}
+
+void BenchMainWindow::addPluginActions(QMenu* menu, std::vector<Plugin> plugins,
+                                       const RunPluginAction& run) {
     // Only plugins with actions: one that only fills a panel or finds
     // lyrics has nothing to offer here.
-    auto plugins = plugin_host_->enabledPlugins();
     std::erase_if(plugins, [](const Plugin& plugin) { return plugin.actions.empty(); });
-    if (plugins.empty()) {
-        return;
-    }
-    menu->addSeparator();
     // A few entries stand in the menu itself; more go in a submenu for each
     // plugin, under its name, so many plugins still leave a short menu.
     std::size_t count = 0U;
     for (const auto& plugin : plugins) {
         count += plugin.actions.size();
     }
-    const bool grouped = count > flat_plugin_actions;
     for (const auto& plugin : plugins) {
         auto* into = menu;
-        if (grouped) {
+        if (count > flat_plugin_actions) {
             into = menu->addMenu(plugin.title);
             into->setObjectName(QStringLiteral("menu-plugin-%1").arg(plugin.name));
         }
         for (const auto& action : plugin.actions) {
-            auto* entry = into->addAction(action.label);
-            entry->setObjectName(QStringLiteral("action-plugin-%1-%2").arg(plugin.name, action.id));
-            entry->setToolTip(plugin.description.isEmpty() ? plugin.title : plugin.description);
-            connect(entry, &QAction::triggered, this,
-                    [run, plugin, action] { run(plugin, action); });
+            addPluginAction(into, plugin, action, run);
         }
+    }
+}
+
+void BenchMainWindow::addTrackPluginActions(QMenu& menu, const std::function<QMenu*()>& submenu,
+                                            const ListTab& tab) {
+    auto plugins = plugin_host_->enabledPlugins();
+    std::vector<PluginTrack> chosen;
+    for (const int index : ui::selectedTrackRows(*tab.view)) {
+        const auto& row = tab.model->rows().at(static_cast<std::size_t>(index));
+        chosen.push_back(PluginTrack{.path = row.raw_path,
+                                     .title = row.title,
+                                     .artist = row.artist,
+                                     .album = row.album,
+                                     .album_artist = row.album_artist,
+                                     .date = row.date,
+                                     .track_number = row.track_number});
+    }
+    const RunPluginAction run = [this, chosen = std::move(chosen),
+                                 engine = EngineKey::of(tab.document)](const Plugin& plugin,
+                                                                       const PluginAction& action) {
+        runPlugin(plugin, action, chosen, engine);
+    };
+    bool grouped = false;
+    for (auto& plugin : plugins) {
+        std::erase_if(plugin.actions, [&](const PluginAction& action) {
+            const auto place = pluginActionPlace(plugin.name, action.id);
+            if (place == TrackMenuPlace::menu) {
+                addPluginAction(&menu, plugin, action, run);
+            }
+            return place != TrackMenuPlace::submenu;
+        });
+        grouped = grouped || !plugin.actions.empty();
+    }
+    if (grouped) {
+        addPluginActions(submenu(), std::move(plugins), run);
     }
 }
 
@@ -202,49 +236,52 @@ void BenchMainWindow::addLibraryPluginActions(LocalLibraryPanel* panel, const En
     const QPointer<LocalLibraryPanel> guard{panel};
     panel->setMenuExtras([this, guard, engine](QMenu* menu,
                                                std::vector<persistence::LibraryEntry> entries) {
-        addPluginActions(menu, [this, guard, engine, entries](const Plugin& plugin,
-                                                              const PluginAction& action) {
-            if (!guard || entries.empty()) {
-                return;
-            }
-            // Each entry on its own, so an album's tracks keep what its
-            // entry says of it; the plugin runs once all are known.
-            struct Gathered {
-                std::size_t waiting{0};
-                std::vector<PluginTrack> tracks;
-            };
-            auto gathered = std::make_shared<Gathered>();
-            gathered->waiting = entries.size();
-            for (const auto& entry : entries) {
-                guard->browser().resolveEntries(
-                    {entry}, [this, gathered, entry, plugin, action,
-                              engine](const std::vector<std::string>& paths) {
-                        const bool album = entry.kind == persistence::LibraryEntryKind::album;
-                        const bool track = entry.kind == persistence::LibraryEntryKind::track;
-                        const bool artist = entry.kind == persistence::LibraryEntryKind::artist;
-                        // What the entry says of its tracks: an artist its
-                        // name, an album its own, a track all of it.
-                        const auto artist_name = entry.artist.empty() ? entry.label : entry.artist;
-                        const auto album_name =
-                            album && entry.album.empty() ? entry.label : entry.album;
-                        for (const auto& path : paths) {
-                            gathered->tracks.push_back(PluginTrack{
-                                .path = path,
-                                .title = track ? entry.title : std::string{},
-                                .artist = track    ? entry.artist
-                                          : artist ? artist_name
-                                                   : std::string{},
-                                .album = album || track ? album_name : std::string{},
-                                .album_artist = album || artist ? artist_name : std::string{},
-                                .date = album || track ? entry.date : std::string{},
-                                .track_number = {}});
-                        }
-                        if (--gathered->waiting == 0U) {
-                            runPlugin(plugin, action, std::move(gathered->tracks), engine);
-                        }
-                    });
-            }
-        });
+        menu->addSeparator();
+        addPluginActions(
+            menu, plugin_host_->enabledPlugins(),
+            [this, guard, engine, entries](const Plugin& plugin, const PluginAction& action) {
+                if (!guard || entries.empty()) {
+                    return;
+                }
+                // Each entry on its own, so an album's tracks keep what its
+                // entry says of it; the plugin runs once all are known.
+                struct Gathered {
+                    std::size_t waiting{0};
+                    std::vector<PluginTrack> tracks;
+                };
+                auto gathered = std::make_shared<Gathered>();
+                gathered->waiting = entries.size();
+                for (const auto& entry : entries) {
+                    guard->browser().resolveEntries(
+                        {entry}, [this, gathered, entry, plugin, action,
+                                  engine](const std::vector<std::string>& paths) {
+                            const bool album = entry.kind == persistence::LibraryEntryKind::album;
+                            const bool track = entry.kind == persistence::LibraryEntryKind::track;
+                            const bool artist = entry.kind == persistence::LibraryEntryKind::artist;
+                            // What the entry says of its tracks: an artist its
+                            // name, an album its own, a track all of it.
+                            const auto artist_name =
+                                entry.artist.empty() ? entry.label : entry.artist;
+                            const auto album_name =
+                                album && entry.album.empty() ? entry.label : entry.album;
+                            for (const auto& path : paths) {
+                                gathered->tracks.push_back(PluginTrack{
+                                    .path = path,
+                                    .title = track ? entry.title : std::string{},
+                                    .artist = track    ? entry.artist
+                                              : artist ? artist_name
+                                                       : std::string{},
+                                    .album = album || track ? album_name : std::string{},
+                                    .album_artist = album || artist ? artist_name : std::string{},
+                                    .date = album || track ? entry.date : std::string{},
+                                    .track_number = {}});
+                            }
+                            if (--gathered->waiting == 0U) {
+                                runPlugin(plugin, action, std::move(gathered->tracks), engine);
+                            }
+                        });
+                }
+            });
     });
 }
 

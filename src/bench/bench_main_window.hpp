@@ -9,6 +9,7 @@
 #include "workspace/file_work_types.hpp"
 #include "workspace/plugins.hpp"
 #include "workspace/settings_page.hpp"
+#include "workspace/track_menu.hpp"
 #include "workspace/workspace_types.hpp"
 #include "workspace/workspace_view.hpp"
 
@@ -165,7 +166,8 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // Queues what was dragged out of a library, with its tags.
     bool enqueueLibraryDrop(const ui::LocalFilesMimeData& files, int position);
     void enqueueUpNext(QTableView* source, bool prepend, int position = -1);
-    void addUpNextActions(QMenu* menu, QTableView* source);
+    void addUpNextAction(QMenu* menu, QTableView* source, bool prepend);
+    // Only where there is something to link, or to part.
     void addLinkAction(QMenu* menu, QTableView* source);
 
     void initializePersistence();
@@ -214,7 +216,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // ticked; restoring closes Melody.
     void chooseWorkspaceRestore(const QString& path);
     void refreshActiveContext();
-    void addLocalRateMenus(QMenu* menu, QTableView* view);
+    void addRateMenu(QMenu* menu, QTableView* view, bool album, const QString& label);
 
     void showDynamicPlaylists();
     [[nodiscard]] ListTab* tabForView(const QTableView* view) const;
@@ -273,11 +275,23 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void renameCurrentList();
     void showTabContextMenu(const QPoint& position);
     void showTrackContextMenu(QTableView* view, const QPoint& position);
-    // The enabled plugins' actions, at the end of a context menu --
-    // up to `flat_plugin_actions` in it, more in a submenu for each plugin;
+    // The entries of `track_menu_entries`, each where Settings puts it.
+    void fillTrackMenu(QMenu& menu, const ListTab& tab);
+    void addTrackMenuEntry(QMenu& menu, TrackMenuItem item, const QString& label,
+                           const ListTab& tab);
+    void addLocateAction(QMenu& menu, const ListTab& tab, bool album, const QString& label);
+    void addTransferMenu(QMenu& menu, const ListTab& tab, bool move, const QString& label);
+    // The plugins' actions, in the menu or the submenu asked for.
+    void addTrackPluginActions(QMenu& menu, const std::function<QMenu*()>& submenu,
+                               const ListTab& tab);
     // `run` is given the one chosen.
+    using RunPluginAction = std::function<void(const Plugin&, const PluginAction&)>;
+    void addPluginAction(QMenu* menu, const Plugin& plugin, const PluginAction& action,
+                         const RunPluginAction& run);
+    // Up to `flat_plugin_actions` in the menu, more in a submenu for each
+    // plugin.
     static constexpr std::size_t flat_plugin_actions = 3U;
-    void addPluginActions(QMenu* menu, std::function<void(const Plugin&, const PluginAction&)> run);
+    void addPluginActions(QMenu* menu, std::vector<Plugin> plugins, const RunPluginAction& run);
     void runPlugin(const Plugin& plugin, const PluginAction& action,
                    std::vector<PluginTrack> tracks, const EngineKey& engine);
     // The plugin actions of a library's context menu: its entries resolved

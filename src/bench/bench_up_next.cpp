@@ -155,25 +155,24 @@ void BenchMainWindow::refreshUpNext() {
     }
 }
 
-void BenchMainWindow::addUpNextActions(QMenu* menu, QTableView* source) {
-    const bool local = qobject_cast<LocalListModel*>(source->model()) != nullptr;
-    for (bool prepend : {true, false}) {
-        auto* action = findChild<QAction*>(prepend ? QStringLiteral("action-queue-next")
-                                                   : QStringLiteral("action-queue-end"));
-        if (!action)
-            continue;
-        auto* scoped = menu->addAction(action->text());
-        scoped->setObjectName(action->objectName());
-        scoped->setShortcuts(action->shortcuts());
-        connect(scoped, &QAction::triggered, source,
-                [this, source, prepend] { enqueueUpNext(source, prepend); });
-        scoped->setEnabled(local && !source->selectionModel()->selectedRows().isEmpty());
-    }
+void BenchMainWindow::addUpNextAction(QMenu* menu, QTableView* source, const bool prepend) {
+    auto* action = findChild<QAction*>(prepend ? QStringLiteral("action-queue-next")
+                                               : QStringLiteral("action-queue-end"));
+    if (!action)
+        return;
+    auto* scoped = menu->addAction(action->text());
+    scoped->setObjectName(action->objectName());
+    scoped->setShortcuts(action->shortcuts());
+    connect(scoped, &QAction::triggered, source,
+            [this, source, prepend] { enqueueUpNext(source, prepend); });
+    scoped->setEnabled(qobject_cast<LocalListModel*>(source->model()) != nullptr &&
+                       !source->selectionModel()->selectedRows().isEmpty());
 }
 
 void BenchMainWindow::addLinkAction(QMenu* menu, QTableView* source) {
     auto* tab = tabForView(source);
-    if (tab == nullptr) {
+    // Of the queue, which one list at a time is: nothing to link elsewhere.
+    if (tab == nullptr || !workspace_->isQueue(*tab)) {
         return;
     }
     std::vector<core::StableId> entries;
@@ -184,10 +183,11 @@ void BenchMainWindow::addLinkAction(QMenu* menu, QTableView* source) {
     }
     // All of one group already: what is left to do is part them.
     const bool apart = groups.size() == 1U && groups.begin()->has_value();
+    if (!apart && entries.size() < 2U) {
+        return;
+    }
     auto* action = menu->addAction(apart ? tr("Unlink tracks") : tr("Link tracks"));
     action->setObjectName(QStringLiteral("action-link-tracks"));
-    // Of the queue, which one list at a time is.
-    action->setEnabled(workspace_->isQueue(*tab) && (apart || entries.size() > 1U));
     connect(action, &QAction::triggered, this,
             [this, id = QString::fromStdString(tab->document.id.to_string()),
              entries = std::move(entries), apart] {

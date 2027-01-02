@@ -15,6 +15,8 @@
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QMenu>
+#include <QRadioButton>
+#include <QScopeGuard>
 #include <QTcpSocket>
 #include <QToolButton>
 #include <QUrlQuery>
@@ -26,6 +28,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
 
   private slots:
     void aPluginActionSharesWhatIsChosen();
+    void theTrackMenuHasWhatSettingsPutsInIt();
     void pluginTriggersRunOnTheLibrarysNews();
     void aPluginPanelIsToldTheLibrary();
     void artistImageFromLinkAndFile();
@@ -37,6 +40,105 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void panelRefreshPreservesFocusAndReloadKeepsDocks();
     void activeSidePanelRestoresAcrossRestarts();
 };
+
+// The menu of a list's tracks as it is, and after its entries were placed in
+// Settings: no submenu is left empty, and Play always stays.
+void BenchMainWindowTest::Plugins::theTrackMenuHasWhatSettingsPutsInIt() {
+    const auto folder = pluginFolders().value(0) + QStringLiteral("/echo");
+    QVERIFY(QDir{}.mkpath(folder));
+    {
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(R"({"schema": 1, "name": "Echo", "actions": [{"id": "share",
+                          "label": "Share album", "run": ["true"]}]})");
+    }
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("echo")), true);
+    const auto restore = qScopeGuard([&folder] {
+        QSettings{}.remove(QStringLiteral("plugins"));
+        QSettings{}.remove(QStringLiteral("track-menu"));
+        QDir{folder}.removeRecursively();
+    });
+
+    BenchMainWindow window;
+    window.resize(1200, 800);
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    auto* tab = window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                                     .name = "mixed",
+                                                                     .pinned = false,
+                                                                     .dirty = false,
+                                                                     .items = {}},
+                                           true);
+    LocalTrackRow row;
+    row.raw_path = "/music/one.flac";
+    row.title = "one";
+    row.rating_hash = "track";
+    row.album_rating_hash = "album";
+    tab->model->appendRows({row});
+    tab->view->selectRow(0);
+
+    // An entry a word, a submenu with what is in it.
+    const auto entries = [&window, tab] {
+        QMenu menu;
+        window.fillTrackMenu(menu, *tab);
+        QStringList found;
+        for (const auto* action : menu.actions()) {
+            if (action->isSeparator() || !action->isVisible()) {
+                continue;
+            }
+            found.push_back(action->text());
+            // Ratings and lists are not the menu's own entries.
+            if (action->menu() != nullptr && action->menu()->objectName().isEmpty()) {
+                QStringList inside;
+                for (const auto* entry : action->menu()->actions()) {
+                    inside.push_back(entry->text());
+                }
+                found.back() += u'(' + inside.join(u'|') + u')';
+            }
+        }
+        return found;
+    };
+    const QStringList by_default{"Play",
+                                 "Play next",
+                                 "Add to Up Next",
+                                 "Edit tags…",
+                                 "Tools(Identify…|ReplayGain…|Convert files…)",
+                                 "Rate(Track|Album)",
+                                 "Locate(Artist|Album)",
+                                 "Copy to list",
+                                 "Move to list",
+                                 "Plugins(Share album|Last.fm)",
+                                 "Remove selected"};
+    QCOMPARE(entries(), by_default);
+
+    auto* settings = window.showSettingsDialog(SettingsPage::track_menu);
+    const auto choose = [&settings](const QString& entry, const QString& place) {
+        auto* choice = settings->findChild<QRadioButton*>(
+            QStringLiteral("bench-settings-track-menu-%1-%2").arg(entry, place));
+        QVERIFY2(choice != nullptr, qPrintable(entry));
+        choice->click();
+    };
+    for (const auto* hidden : {"play-next", "up-next", "identify", "replaygain", "convert",
+                               "locate-artist", "lastfm", "copy"}) {
+        choose(QLatin1String(hidden), QStringLiteral("hidden"));
+    }
+    choose(QStringLiteral("rate"), QStringLiteral("menu"));
+    choose(QStringLiteral("plugins-echo-share"), QStringLiteral("menu"));
+    choose(QStringLiteral("sort"), QStringLiteral("submenu"));
+    settings->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
+        ->button(QDialogButtonBox::Save)
+        ->click();
+    QCOMPARE(entries(),
+             (QStringList{"Play", "Edit tags…", "Rate", "Rate(Album)", "Locate(Album)",
+                          "Move to list", "Share album", "Remove selected", "List(Sort list)"}));
+
+    settings = window.showSettingsDialog(SettingsPage::track_menu);
+    settings->findChild<QPushButton*>(QStringLiteral("bench-settings-track-menu-reset"))->click();
+    settings->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
+        ->button(QDialogButtonBox::Save)
+        ->click();
+    QCOMPARE(entries(), by_default);
+}
 
 // An enabled plugin's action in a tab's context menu, handed what is
 // chosen; its answer notified and copied.

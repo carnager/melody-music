@@ -45,7 +45,7 @@ failures with backoff; the page shows each engine's waiting count. Reauthorize
 an expired session and hand it to the engines again. A lost response can cause a duplicate retry; the provider has no idempotency
 key. Provider filtering is reported rather than claimed as a successful scrobble.
 
-Right-click a single track and open **Last.fm** to inspect loved state or choose
+Right-click a single track and open **Plugins › Last.fm** to inspect loved state or choose
 **Love track** / **Unlove track**. These actions use Melody's own sign-in. They address the selected artist/title and do
 not alter ratings or tags. Network failures are visible and Love/Unlove is not
 automatically retried.

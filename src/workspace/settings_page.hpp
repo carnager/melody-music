@@ -7,6 +7,8 @@ namespace trackknife::bench {
 
 enum class SettingsPage : std::uint8_t {
     general,
+    // What a track's right-click menu has.
+    track_menu,
     playback,
     // Engines -- the engines, the library's music folders.
     engine,

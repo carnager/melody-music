@@ -275,7 +275,8 @@ SearchDialog::SearchDialog(const CatalogueSource& library, PresetService& preset
         };
         add(QStringLiteral("Add to current tab"), "action-search-append",
             LocalLibraryAction::append);
-        add(QStringLiteral("Play next"), "action-search-next", LocalLibraryAction::next);
+        add(QStringLiteral("Insert next in current tab"), "action-search-next",
+            LocalLibraryAction::next);
         add(QStringLiteral("Replace current tab"), "action-search-replace",
             LocalLibraryAction::replace);
         add(QStringLiteral("Open in new tab"), "action-search-new-tab",

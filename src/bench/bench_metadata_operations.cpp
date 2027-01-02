@@ -188,6 +188,7 @@ void BenchMainWindow::openForScreenshot(const QString& name) {
     if (name.startsWith(QStringLiteral("settings"))) {
         static const std::array pages{
             std::pair{"general", SettingsDialog::Page::general},
+            std::pair{"track-menu", SettingsDialog::Page::track_menu},
             std::pair{"playback", SettingsDialog::Page::playback},
             std::pair{"library", SettingsDialog::Page::engine},
             std::pair{"engine", SettingsDialog::Page::engine},

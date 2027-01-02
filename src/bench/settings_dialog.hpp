@@ -88,6 +88,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
   private:
     void sync();
     QWidget* generalPage();
+    QWidget* trackMenuPage();
     QWidget* playbackPage();
     QWidget* enginesPage(const BuildEnginePages& build_pages);
     QWidget* fileOperationsPage(OutputProfileStore profile_store,

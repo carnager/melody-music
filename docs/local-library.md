@@ -32,7 +32,7 @@ commands have one -- none, if you like -- and how large they are.
 Insert next follows the playing row in that list, otherwise the selected row or
 the beginning of an unselected list.
 
-Right-click a track and choose **Locate artist** or **Locate album** to
+Right-click a track and choose **Locate › Artist** or **Locate › Album** to
 open its indexed entry in the Library sidebar. The same two commands are in
 **Edit** and so in the command palette, where they act on the open list's
 current track. Navigation uses the exact file
@@ -146,7 +146,7 @@ stores a file again -- after Melody's own write or a rescan of another
 program's edit -- and its identity fields changed, the track's and the album's
 ratings move to the new identity unless it has its own; the old identity keeps
 them while another file still has it. Rate a track or album from its tree
-context menu, or from a list row's Rate menus; the optional Rating column
+context menu, or from a list row's **Rate** menu; the optional Rating column
 shows stars. Writing ratings into the files is opt-in in Settings.
 
 Covers come from the engine through the window's one cover loader, the same

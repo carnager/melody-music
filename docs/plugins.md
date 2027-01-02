@@ -110,9 +110,11 @@ Every run is given them all, set or not, as `"settings": {"url":
 "musicbrainz"}`. A secret is kept apart from Melody's other settings, in a
 file only you can read (`plugin-secrets.conf` beside them).
 
-The entries stand at the end of the context menu. With more than three of
-them, from every plugin enabled, each plugin's go in a submenu of its own,
-under its name, so the menu stays short however many there are.
+In a list's track menu the entries stand under **Plugins**, unless **Settings ›
+Track menu** puts one in the menu itself or hides it; in the library's menu they
+stand at the end. With more than three of them, from every plugin enabled, each
+plugin's go in a submenu of its own, under its name, so the menu stays short
+however many there are.
 
 ## What the program is told
 

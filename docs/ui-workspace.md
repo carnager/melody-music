@@ -219,6 +219,21 @@ Expressions in layouts, like every `tkfmt-1` expression, have no side effects:
 they cannot touch files, the network or processes. Those are commands with
 their own previews. The language is in [title-formatting.md](title-formatting.md).
 
+## Track menu
+
+Right-clicking a list's tracks offers what is done with tracks: **Play**,
+**Play next**, **Add to Up Next**, **Edit tags…**, and submenus for the other
+tools, ratings, locating, copying, moving and plugins. What is done with the
+list -- sorting, reversing, shuffling albums, removing duplicates, undoing -- is
+in **Edit**.
+
+**Settings › Track menu** puts each entry, every plugin's actions among them,
+in the menu itself, in its submenu, or nowhere. Entries keep their order, a
+submenu without entries is not shown, and **Play** always stays. Those marked
+*only here* are in no other menu. **Reset to default** brings the shipped menu
+back. **Link tracks** shows only where there is something to link: two or more
+tracks, or linked ones, of the list that plays.
+
 ## Keyboard
 
 Settings › Shortcuts lists every action that has a key by default and every
@@ -234,7 +249,7 @@ These are the window's shortcuts, not desktop-wide ones. The command palette
 | Play / Pause | Space |
 | Stop | Ctrl+. |
 | Previous / Next track | Alt+Left / Alt+Right |
-| Queue next / Queue at end | Ctrl+Return / Ctrl+Shift+Return |
+| Play next / Add to Up Next | Ctrl+Return / Ctrl+Shift+Return |
 | Show Up Next | Ctrl+Shift+U |
 | Jump to playing | Ctrl+J |
 | Cursor follows playback | Ctrl+Shift+J |

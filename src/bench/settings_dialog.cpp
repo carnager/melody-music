@@ -13,9 +13,11 @@
 #include "workspace/interface_scale.hpp"
 #include "workspace/library_buttons.hpp"
 #include "workspace/plugins.hpp"
+#include "workspace/track_menu.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractSpinBox>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -25,6 +27,7 @@
 #include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QKeySequenceEdit>
@@ -33,6 +36,7 @@
 #include <QListWidget>
 #include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -365,6 +369,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
 
     if (scope == Scope::player) {
         add_page(Page::general, QStringLiteral("General"), generalPage());
+        add_page(Page::track_menu, tr("Track menu"), trackMenuPage());
         add_page(Page::playback, QStringLiteral("Playback"), playbackPage());
         add_page(Page::engine, QStringLiteral("Engines"), enginesPage(build_pages));
     }
@@ -649,6 +654,136 @@ QWidget* SettingsDialog::generalPage() {
     general_layout->addStretch(1);
 
     return general;
+}
+
+// What a track's right-click menu has, in the menu's order: a row an entry,
+// and a choice of places for each.
+QWidget* SettingsDialog::trackMenuPage() {
+    auto* page = new QWidget(this);
+    page->setObjectName(QStringLiteral("bench-settings-track-menu"));
+    auto* layout = pageLayout(page);
+    layout->addWidget(settingsNote(
+        tr("What a right-click on a list's tracks offers: in the menu itself, in one of its "
+           "submenus, or not at all. What is hidden keeps its key and its place in the other "
+           "menus; what only this menu has is marked."),
+        page));
+
+    auto* card = new SectionCard({}, page);
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(28);
+    grid->setVerticalSpacing(6);
+    grid->setColumnStretch(4, 1);
+    int line = 0;
+    for (const auto& [column, text] :
+         {std::pair{1, tr("In the menu")}, std::pair{2, tr("In a submenu")},
+          std::pair{3, tr("Hidden")}}) {
+        auto* heading = new QLabel(text, card);
+        heading->setForegroundRole(QPalette::PlaceholderText);
+        grid->addWidget(heading, line, column);
+    }
+    ++line;
+
+    QVariantMap defaults;
+    // `key` empty, the entry stays in the menu; `when`, the setting without
+    // which there is no such entry.
+    const auto add = [&](const QString& name, const QString& key, const TrackMenuGroup group,
+                         const TrackMenuPlace by_default, const bool only_here,
+                         const QString& when = {}) {
+        auto* label = new QLabel(name, card);
+        label->setTextFormat(Qt::PlainText);
+        if (only_here) {
+            label->setText(tr("%1  (only here)").arg(name));
+        }
+        grid->addWidget(label, line, 0);
+        std::vector<QWidget*> row{label};
+        auto* places = new QButtonGroup(label);
+        for (const auto& [place, text] :
+             {std::pair{TrackMenuPlace::menu, QString{}},
+              std::pair{TrackMenuPlace::submenu, trackMenuGroupLabel(group)},
+              std::pair{TrackMenuPlace::hidden, QString{}}}) {
+            if (place != TrackMenuPlace::menu && key.isEmpty()) {
+                continue;
+            }
+            if (place == TrackMenuPlace::submenu && group == TrackMenuGroup::none) {
+                continue;
+            }
+            const auto id = trackMenuPlaceId(place);
+            auto* choice = new QRadioButton(text, card);
+            choice->setObjectName(
+                QStringLiteral("bench-settings-%1-%2").arg(QString{key}.replace(u'/', u'-'), id));
+            choice->setAccessibleName(
+                place == TrackMenuPlace::menu      ? tr("%1: in the menu").arg(name)
+                : place == TrackMenuPlace::submenu ? tr("%1: in %2").arg(name, text)
+                                                   : tr("%1: hidden").arg(name));
+            places->addButton(choice);
+            grid->addWidget(choice, line, 1 + static_cast<int>(place));
+            row.push_back(choice);
+            if (key.isEmpty()) {
+                choice->setChecked(true);
+                choice->setEnabled(false);
+                continue;
+            }
+            connect(choice, &QRadioButton::toggled, this, [this, key, id](const bool on) {
+                if (on && !syncing_) {
+                    session_->setValue(key, id);
+                }
+            });
+            syncs_.push_back([this, choice, key, id] {
+                if (session_->value(key).toString() == id) {
+                    choice->setChecked(true);
+                }
+            });
+        }
+        if (!key.isEmpty()) {
+            defaults.insert(key, trackMenuPlaceId(by_default));
+        }
+        if (!when.isEmpty()) {
+            syncs_.push_back([this, row, when] {
+                for (auto* widget : row) {
+                    widget->setVisible(session_->value(when).toBool());
+                }
+            });
+        }
+        ++line;
+    };
+    int section = 0;
+    for (const auto& entry : track_menu_entries) {
+        if (std::exchange(section, entry.section) != entry.section) {
+            auto* rule = new QFrame(card);
+            rule->setFrameShape(QFrame::HLine);
+            rule->setForegroundRole(QPalette::Mid);
+            grid->addWidget(rule, line++, 0, 1, 5);
+        }
+        if (entry.item != TrackMenuItem::plugin_actions) {
+            add(entry.label(), QLatin1String(entry.setting), entry.group, entry.by_default,
+                entry.only_here);
+            continue;
+        }
+        for (const auto& found : discoverPlugins()) {
+            if (!found.plugin) {
+                continue;
+            }
+            for (const auto& action : found.plugin->actions) {
+                add(tr("%1: %2").arg(found.plugin->title, action.label),
+                    pluginActionMenuKey(found.name, action.id), entry.group, entry.by_default,
+                    entry.only_here, pluginEnabledKey(found.name));
+            }
+        }
+    }
+    card->bodyLayout()->addLayout(grid);
+    layout->addWidget(card);
+
+    auto* reset = new QPushButton(tr("Reset to default"), page);
+    reset->setObjectName(QStringLiteral("bench-settings-track-menu-reset"));
+    reset->setAutoDefault(false);
+    connect(reset, &QPushButton::clicked, this, [this, defaults] {
+        for (const auto& [key, place] : defaults.asKeyValueRange()) {
+            session_->setValue(key, place);
+        }
+    });
+    layout->addWidget(reset, 0, Qt::AlignLeft);
+    layout->addStretch(1);
+    return page;
 }
 
 QWidget* SettingsDialog::playbackPage() {

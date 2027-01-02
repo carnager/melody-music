@@ -187,7 +187,8 @@ void BenchMainWindow::showDynamicPlaylists() {
             auto* play = menu.addAction(tr("Play"));
             play->setObjectName(QStringLiteral("dynamic-play"));
             connect(play, &QAction::triggered, dialog, &DynamicPlaylistDialog::playCurrent);
-            addUpNextActions(&menu, view);
+            addUpNextAction(&menu, view, true);
+            addUpNextAction(&menu, view, false);
             for (const bool album : {false, true}) {
                 auto* locate = menu.addAction(album ? tr("Go to album") : tr("Go to artist"));
                 auto* model = qobject_cast<LocalListModel*>(view->model());
@@ -208,7 +209,9 @@ void BenchMainWindow::showDynamicPlaylists() {
                     [this, view] { showReplayGainForView(view); });
             connect(tools->addAction(tr("Convert files…")), &QAction::triggered, dialog,
                     [this, view] { showConvertForView(view); });
-            addLocalRateMenus(&menu, view);
+            menu.addSeparator();
+            addRateMenu(&menu, view, false, tr("Rate"));
+            addRateMenu(&menu, view, true, tr("Rate album"));
             auto* copy = menu.addMenu(tr("Copy to list"));
             connect(copy->addAction(tr("New tab…")), &QAction::triggered, dialog, [this, view] {
                 transferRowsToNewTab(view, ui::selectedTrackRows(*view), false, tr("Selection"));

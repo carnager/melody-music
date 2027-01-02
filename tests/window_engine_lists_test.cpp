@@ -513,12 +513,11 @@ void BenchMainWindowTest::EngineLists::tracksOfTheQueueAreLinked() {
         QMenu menu;
         window.addLinkAction(&menu, tab->view);
         auto* made = menu.findChild<QAction*>(QStringLiteral("action-link-tracks"));
-        const auto text = made->text();
-        const auto enabled = made->isEnabled();
-        if (enabled) {
-            made->trigger();
+        if (made == nullptr) {
+            return QString{};
         }
-        return std::pair{text, enabled};
+        made->trigger();
+        return made->text();
     };
     const auto select = [tab](const int first, const int last) {
         tab->view->selectionModel()->select(
@@ -530,14 +529,14 @@ void BenchMainWindowTest::EngineLists::tracksOfTheQueueAreLinked() {
         return tab->model->index(row, 0).data(ui::track_linked_role).toInt();
     };
     select(1, 2);
-    QCOMPARE(action(), (std::pair{QStringLiteral("Link tracks"), false}));
+    QCOMPARE(action(), QString{});
 
     window.workspace_->playRow(*tab, 0);
     QTRY_COMPARE(window.localPlayback()->state().queue_size, std::size_t{4});
     select(1, 1);
-    QCOMPARE(action(), (std::pair{QStringLiteral("Link tracks"), false}));
+    QCOMPARE(action(), QString{});
     select(1, 2);
-    QCOMPARE(action(), (std::pair{QStringLiteral("Link tracks"), true}));
+    QCOMPARE(action(), QStringLiteral("Link tracks"));
     QTRY_COMPARE(mark(1), ui::track_linked | ui::track_linked_below);
     QCOMPARE(mark(2), ui::track_linked | ui::track_linked_above);
     QCOMPARE(mark(0), 0);
@@ -562,10 +561,10 @@ void BenchMainWindowTest::EngineLists::tracksOfTheQueueAreLinked() {
                            protocol::Json{{"entries", {expected[0][0].to_string()}}}));
     QTRY_COMPARE(mark(0), 0);
     select(0, 1);
-    QCOMPARE(action(), (std::pair{QStringLiteral("Link tracks"), true}));
+    QCOMPARE(action(), QStringLiteral("Link tracks"));
     QTRY_VERIFY(mark(0) != 0);
     select(1, 1);
-    QCOMPARE(action(), (std::pair{QStringLiteral("Unlink tracks"), true}));
+    QCOMPARE(action(), QStringLiteral("Unlink tracks"));
     QTRY_COMPARE(mark(0), 0);
 }
 

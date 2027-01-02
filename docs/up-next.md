@@ -4,8 +4,8 @@ Up Next is a temporary request queue over normal playback. If A is playing in
 `A → B → C`, queueing X and Y gives `A → X → Y → B → C` without adding X or Y to
 the list.
 
-Right-click selected tracks and choose **Queue next** to put them first, or
-**Queue at end** to append them. Library entries and dynamic-playlist results
+Right-click selected tracks and choose **Play next** to put them first, or
+**Add to Up Next** to append them. Library entries and dynamic-playlist results
 offer the same actions. Selected tracks keep their order, and intentional
 duplicates are separate requests. To change a list itself, use **Copy to
 list** or drag. Every list tab, whichever engine it belongs to, has the same

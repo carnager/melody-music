@@ -979,7 +979,7 @@ void BenchMainWindow::buildShortcuts() {
     bind(previous_action_, QStringLiteral("action-previous-track"), QStringLiteral("Alt+Left"));
     bind(next_action_, QStringLiteral("action-next-track"), QStringLiteral("Alt+Right"));
     for (const bool prepend : {true, false}) {
-        auto* action = new QAction(prepend ? tr("Queue next") : tr("Queue at end"), this);
+        auto* action = new QAction(prepend ? tr("Play next") : tr("Add to Up Next"), this);
         bind(action,
              prepend ? QStringLiteral("action-queue-next") : QStringLiteral("action-queue-end"),
              prepend ? QStringLiteral("Ctrl+Return") : QStringLiteral("Ctrl+Shift+Return"));

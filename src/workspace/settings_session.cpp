@@ -2,6 +2,7 @@
 
 #include "workspace/settings_session.hpp"
 #include "workspace/library_buttons.hpp"
+#include "workspace/track_menu.hpp"
 
 #include "workspace/plugins.hpp"
 
@@ -58,6 +59,21 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
         read(QLatin1String(button.setting), button.shown_by_default);
     }
     read(QLatin1String(library_button_size_key), library_button_size_default);
+    for (const auto& entry : track_menu_entries) {
+        if (entry.setting != nullptr) {
+            read(QLatin1String(entry.setting), trackMenuPlaceId(entry.by_default));
+        }
+    }
+    for (const auto& found : discoverPlugins()) {
+        if (!found.plugin) {
+            continue;
+        }
+        read(pluginEnabledKey(found.name), false);
+        for (const auto& action : found.plugin->actions) {
+            read(pluginActionMenuKey(found.name, action.id),
+                 trackMenuPlaceId(TrackMenuPlace::submenu));
+        }
+    }
     read(QLatin1String(color_scheme_key), QLatin1String(system_theme_id));
     if (const auto chosen = values_.value(QLatin1String(color_scheme_key)).toString();
         std::ranges::none_of(colorSchemes(),
