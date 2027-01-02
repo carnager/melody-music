@@ -9,12 +9,15 @@
 
 #include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"
+#include "trackknife/engine/playback_methods.hpp"
 #include "uicommon/library_tree_view.hpp"
+#include "uicommon/track_row_roles.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QStandardItemModel>
@@ -43,6 +46,7 @@ class BenchMainWindowTest::EngineLists final : public window_test::Fixture {
     void aPlayingTabsEditsReachTheQueueAsEdits();
     void aListDeletedElsewhereWhileBeingWrittenStaysDeleted();
     void upNextFromAnotherClientShows();
+    void tracksOfTheQueueAreLinked();
     void aSaveWritesOnlyListsThatChanged();
 };
 
@@ -481,6 +485,90 @@ void BenchMainWindowTest::EngineLists::anotherClientsListChangesReachTheWindow()
 // path, file after file, while the window reads the same tracks again, or its
 // user edits the list. Those are not two versions of a list, so nothing is
 // asked, and neither side's change is lost.
+// From the menu of the list that plays, and shown there -- as another
+// client's are.
+void BenchMainWindowTest::EngineLists::tracksOfTheQueueAreLinked() {
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
+    auto other = protocol::Client::connect(protocol::Endpoint{
+        .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(other.has_value());
+    auto* tab = window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                                     .name = "mixed",
+                                                                     .pinned = false,
+                                                                     .dirty = false,
+                                                                     .items = {}},
+                                           true);
+    std::vector<LocalTrackRow> rows;
+    for (const auto* name : {"one", "intro", "song", "last"}) {
+        LocalTrackRow row;
+        row.raw_path = std::string{"/music/together/"} + name + ".flac";
+        row.title = name;
+        rows.push_back(std::move(row));
+    }
+    tab->model->appendRows(std::move(rows));
+    const auto action = [&] {
+        QMenu menu;
+        window.addLinkAction(&menu, tab->view);
+        auto* made = menu.findChild<QAction*>(QStringLiteral("action-link-tracks"));
+        const auto text = made->text();
+        const auto enabled = made->isEnabled();
+        if (enabled) {
+            made->trigger();
+        }
+        return std::pair{text, enabled};
+    };
+    const auto select = [tab](const int first, const int last) {
+        tab->view->selectionModel()->select(
+            QItemSelection{tab->model->index(first, 0),
+                           tab->model->index(last, tab->model->columnCount() - 1)},
+            QItemSelectionModel::ClearAndSelect);
+    };
+    const auto mark = [tab](const int row) {
+        return tab->model->index(row, 0).data(ui::track_linked_role).toInt();
+    };
+    select(1, 2);
+    QCOMPARE(action(), (std::pair{QStringLiteral("Link tracks"), false}));
+
+    window.workspace_->playRow(*tab, 0);
+    QTRY_COMPARE(window.localPlayback()->state().queue_size, std::size_t{4});
+    select(1, 1);
+    QCOMPARE(action(), (std::pair{QStringLiteral("Link tracks"), false}));
+    select(1, 2);
+    QCOMPARE(action(), (std::pair{QStringLiteral("Link tracks"), true}));
+    QTRY_COMPARE(mark(1), ui::track_linked | ui::track_linked_below);
+    QCOMPARE(mark(2), ui::track_linked | ui::track_linked_above);
+    QCOMPARE(mark(0), 0);
+    QCOMPARE(mark(3), 0);
+
+    // An edit of the tab goes to the queue, and leaves them together.
+    tab->model->reorderRows({0}, 4);
+    window.workspace_->markTabDirty(*tab);
+    window.workspace_->syncEngineQueue();
+    const auto groups = [&] {
+        const auto answer = (*other)->call("playback.links");
+        return answer ? engine::links_from_json(answer->at("groups"))
+                      : std::vector<std::vector<core::StableId>>{};
+    };
+    const std::vector<std::vector<core::StableId>> expected{
+        {tab->model->rows()[0].entry_id, tab->model->rows()[1].entry_id}};
+    QTRY_VERIFY(!window.workspace_->list_sync_->busy());
+    QCOMPARE(groups(), expected);
+
+    // Parted by another client, they are here too; and by this one.
+    QVERIFY((*other)->call("playback.unlink",
+                           protocol::Json{{"entries", {expected[0][0].to_string()}}}));
+    QTRY_COMPARE(mark(0), 0);
+    select(0, 1);
+    QCOMPARE(action(), (std::pair{QStringLiteral("Link tracks"), true}));
+    QTRY_VERIFY(mark(0) != 0);
+    select(1, 1);
+    QCOMPARE(action(), (std::pair{QStringLiteral("Unlink tracks"), true}));
+    QTRY_COMPARE(mark(0), 0);
+}
+
 void BenchMainWindowTest::EngineLists::filesRenamedUnderATabAskNothing() {
     BenchMainWindow window;
     window.show();

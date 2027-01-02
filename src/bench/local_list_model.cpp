@@ -137,6 +137,35 @@ void LocalListModel::setMissing(const std::vector<std::string>& checked,
     emitRowRuns(affected, 0, columnCount() - 1, {ui::track_missing_role, Qt::ToolTipRole});
 }
 
+void LocalListModel::setLinks(const std::vector<std::vector<core::StableId>>& groups) {
+    std::unordered_map<core::StableId, std::size_t> linked;
+    for (std::size_t group = 0U; group < groups.size(); ++group) {
+        for (const auto& entry : groups[group]) {
+            linked.emplace(entry, group);
+        }
+    }
+    if (linked == links_) {
+        return;
+    }
+    std::vector<int> affected;
+    for (std::size_t row = 0U; row < rows_.size(); ++row) {
+        const auto& entry = rows_[row].entry_id;
+        if (links_.contains(entry) || linked.contains(entry)) {
+            affected.push_back(static_cast<int>(row));
+        }
+    }
+    links_ = std::move(linked);
+    emitRowRuns(affected, 0, columnCount() - 1, {ui::track_linked_role});
+}
+
+std::optional<std::size_t> LocalListModel::linkOfRow(const int row) const {
+    if (links_.empty() || row < 0 || static_cast<std::size_t>(row) >= rows_.size()) {
+        return std::nullopt;
+    }
+    const auto found = links_.find(rows_[static_cast<std::size_t>(row)].entry_id);
+    return found == links_.end() ? std::nullopt : std::optional{found->second};
+}
+
 void LocalListModel::applyRatings(const QHash<QString, unsigned>& ratings) {
     RatingsByHash by_hash;
     by_hash.reserve(static_cast<std::size_t>(ratings.size()));
@@ -1046,6 +1075,13 @@ QVariant LocalListModel::data(const QModelIndex& index, const int role) const {
         return discStart(index.row());
     case ui::track_missing_role:
         return missing_.contains(row.raw_path);
+    case ui::track_linked_role: {
+        const auto group = linkOfRow(index.row());
+        return !group ? 0
+                      : ui::track_linked |
+                            (linkOfRow(index.row() - 1) == group ? ui::track_linked_above : 0) |
+                            (linkOfRow(index.row() + 1) == group ? ui::track_linked_below : 0);
+    }
     case ui::track_album_group_start_role: {
         const auto row_index = static_cast<std::size_t>(index.row());
         // A lone track is an album of its own.

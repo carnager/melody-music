@@ -548,7 +548,7 @@ void playbackOrderVisitsOccurrencesAndWraps() {
     PlaybackOrder order{1234U};
     for (unsigned seed = 0; seed < 50; ++seed) {
         PlaybackOrder albums{seed};
-        albums.resetAlbums({{0, 2, 4}, {1, 3}, {5}}, 2);
+        albums.resetGroups({{0, 2, 4}, {1, 3}, {5}}, 2);
         CHECK(albums.adjacent(1, false) == 4);
         albums.advance(4);
         CHECK(albums.adjacent(-1, false) == 2);

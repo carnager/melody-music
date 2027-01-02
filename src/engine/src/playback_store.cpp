@@ -289,6 +289,9 @@ bool PlaybackStore::restore() {
             }
         }
     }
+    if (const auto groups = document.find("links"); groups != document.end()) {
+        state.links = links_from_json(*groups);
+    }
     if (const auto modes = document.find("modes"); modes != document.end()) {
         state.modes = modes_from_json(*modes);
     }
@@ -363,6 +366,7 @@ void PlaybackStore::persist() {
             asks.push_back(ask.to_string());
         }
         document["requests"] = std::move(asks);
+        document["links"] = links_json(state.links);
         document["modes"] = to_json(state.modes);
         document["replay_gain"] =
             gain_settings_json(state.replay_gain_mode, state.replay_gain_preamps);

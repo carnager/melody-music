@@ -869,6 +869,15 @@ void add_queue_call(std::vector<std::pair<QString, protocol::Json>>& calls, cons
 
 } // namespace
 
+void EnginePlayback::linkTracks(const std::vector<core::StableId>& entries, const bool linked) {
+    auto named = protocol::Json::array();
+    for (const auto& entry : entries) {
+        named.push_back(entry.to_string());
+    }
+    send(linked ? QStringLiteral("playback.link") : QStringLiteral("playback.unlink"),
+         protocol::Json{{"entries", std::move(named)}});
+}
+
 void EnginePlayback::setRequests(const audio::RequestQueue<LocalTrackRow>& requests) {
     auto entries = protocol::Json::array();
     auto identities = protocol::Json::array();

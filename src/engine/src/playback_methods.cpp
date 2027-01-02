@@ -47,6 +47,24 @@ format_queue_entries(const Catalogue* catalogue, const std::vector<QueueEntry>& 
                        .context = {{.key = "param", .value = std::move(member)}}};
 }
 
+[[nodiscard]] core::Result<std::vector<core::StableId>> identities_from_json(const Json& params) {
+    const auto entries = params.find("entries");
+    if (entries == params.end() || !entries->is_array()) {
+        return std::unexpected(bad_params("an array of identities is required", "entries"));
+    }
+    std::vector<core::StableId> named;
+    named.reserve(entries->size());
+    for (const auto& value : *entries) {
+        auto parsed = value.is_string() ? core::StableId::parse(value.get<std::string>())
+                                        : std::unexpected(core::Error{});
+        if (!parsed) {
+            return std::unexpected(bad_params("each entry is an identity", "entries"));
+        }
+        named.push_back(*parsed);
+    }
+    return named;
+}
+
 [[nodiscard]] core::Result<std::vector<QueueEntry>> entries_from_json(const Json& params) {
     const auto entries = params.find("entries");
     if (entries == params.end() || !entries->is_array()) {
@@ -156,6 +174,36 @@ Json queue_json(const std::vector<QueueEntry>& entries) {
         result.push_back(to_json(entry));
     }
     return result;
+}
+
+Json links_json(const std::vector<std::vector<core::StableId>>& groups) {
+    auto rendered = Json::array();
+    for (const auto& group : groups) {
+        auto& entries = rendered.emplace_back(Json::array());
+        for (const auto& entry : group) {
+            entries.push_back(entry.to_string());
+        }
+    }
+    return rendered;
+}
+
+std::vector<std::vector<core::StableId>> links_from_json(const Json& value) {
+    std::vector<std::vector<core::StableId>> groups;
+    if (!value.is_array()) {
+        return groups;
+    }
+    for (const auto& entries : value) {
+        auto& group = groups.emplace_back();
+        for (const auto& entry : entries) {
+            if (!entry.is_string()) {
+                continue;
+            }
+            if (const auto parsed = core::StableId::parse(entry.get<std::string>())) {
+                group.push_back(*parsed);
+            }
+        }
+    }
+    return groups;
 }
 
 Json gain_settings_json(audio::ReplayGainMode mode, audio::ReplayGainPreamps preamps) {
@@ -325,23 +373,11 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
     });
 
     dispatcher.on("playback.set_requests", [&player](const Json& params) -> core::Result<Json> {
-        const auto entries = params.find("entries");
-        if (entries == params.end() || !entries->is_array()) {
-            return std::unexpected(bad_params("an array of identities is required", "entries"));
+        const auto wanted = identities_from_json(params);
+        if (!wanted) {
+            return std::unexpected(wanted.error());
         }
-        std::vector<core::StableId> wanted;
-        wanted.reserve(entries->size());
-        for (const auto& value : *entries) {
-            if (!value.is_string()) {
-                return std::unexpected(bad_params("each request is an identity", "entries"));
-            }
-            auto parsed = core::StableId::parse(value.get<std::string>());
-            if (!parsed) {
-                return std::unexpected(bad_params("each request is an identity", "entries"));
-            }
-            wanted.push_back(*parsed);
-        }
-        auto set = player.set_requests(wanted);
+        auto set = player.set_requests(*wanted);
         if (!set) {
             return std::unexpected(std::move(set.error()));
         }
@@ -370,6 +406,29 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
 
     dispatcher.on("playback.clear_requests", [&player](const Json&) -> core::Result<Json> {
         player.clear_requests();
+        return to_json(player.state());
+    });
+
+    // What of the queue plays together in Random.
+    dispatcher.on("playback.links", [&player](const Json&) -> core::Result<Json> {
+        return Json{{"groups", links_json(player.links())}};
+    });
+    dispatcher.on("playback.link", [&player](const Json& params) -> core::Result<Json> {
+        const auto entries = identities_from_json(params);
+        if (!entries) {
+            return std::unexpected(entries.error());
+        }
+        if (auto done = player.link_entries(*entries); !done) {
+            return std::unexpected(std::move(done.error()));
+        }
+        return to_json(player.state());
+    });
+    dispatcher.on("playback.unlink", [&player](const Json& params) -> core::Result<Json> {
+        const auto entries = identities_from_json(params);
+        if (!entries) {
+            return std::unexpected(entries.error());
+        }
+        player.unlink_entries(*entries);
         return to_json(player.state());
     });
 

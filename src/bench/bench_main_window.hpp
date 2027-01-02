@@ -166,6 +166,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     bool enqueueLibraryDrop(const ui::LocalFilesMimeData& files, int position);
     void enqueueUpNext(QTableView* source, bool prepend, int position = -1);
     void addUpNextActions(QMenu* menu, QTableView* source);
+    void addLinkAction(QMenu* menu, QTableView* source);
 
     void initializePersistence();
     // Another client's version of a list open here, and a save of

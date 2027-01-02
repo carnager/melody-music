@@ -10,6 +10,15 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 59 (2027-01-02)
+
+Tracks of the queue that Random plays one after another.
+
+- `playback.link {entries}` and `playback.unlink {entries}` join
+  entries of the queue and part them, and answer the state.
+- `playback.links -> {groups: [[entry]]}`. `queue_revision` moves when it
+  changes.
+
 ### Level 58 (2027-01-01)
 
 The engine fetches missing artist images unasked.

@@ -246,6 +246,10 @@ class LocalListModel final : public QAbstractTableModel {
     applyCommittedRelocation(const std::string& source_raw_path, const std::string& target_raw_path,
                              const core::LocalSourceRevision& previous_revision,
                              const core::LocalSourceRevision& published_revision);
+    // The entries Random plays together, as the engine's queue has them.
+    void setLinks(const std::vector<std::vector<core::StableId>>& groups);
+    // Which group a row is of; none when it plays by itself.
+    [[nodiscard]] std::optional<std::size_t> linkOfRow(int row) const;
     // Marks the playing occurrence rendered by the shared delegate; an empty
     // path clears it.
     void setCurrentPath(std::string raw_path, int hint_row);
@@ -343,6 +347,7 @@ class LocalListModel final : public QAbstractTableModel {
   private:
     friend class BenchMainWindowTest;
     std::unordered_set<std::string> missing_;
+    std::unordered_map<core::StableId, std::size_t> links_;
     // The built-in play count and last played columns: the row's history
     // as its engine keeps it, fetched as a view reading history fetches it.
     [[nodiscard]] QVariant listeningHistoryData(const QModelIndex& index, int role) const;

@@ -157,6 +157,10 @@ class Workspace final : public QObject {
     // The engine's Up Next revision last taken; none, not yet --
     // the next state is taken whatever it says.
     std::optional<quint64> engine_requests_revision_;
+    // What its queue plays together in Random, as of which revision; none, not
+    // yet asked for.
+    std::vector<std::vector<core::StableId>> links_;
+    std::optional<quint64> links_revision_;
     // A queue read is obsolete after another read, edit or change of player.
     quint64 engine_queue_asked_{0};
     QTimer* persistence_timer_{nullptr};
@@ -593,6 +597,8 @@ class Workspace final : public QObject {
     // Another client started the engine not followed: followed now.
     void followIfStartedElsewhere(EnginePlayback* playback);
     void resetPlaybackTracking();
+    void adoptLinks();
+    void showLinks(std::vector<std::vector<core::StableId>> groups);
     void rememberEngineState(EnginePlayback* playback);
     // Adopts whatever the engine is already playing -- after a restart of
     // the window, the music is still going.
@@ -700,6 +706,10 @@ class Workspace final : public QObject {
     void stop();
     // Whether the engine that plays is on this list, paused included.
     [[nodiscard]] bool playsFrom(const ListTab& tab) const;
+    // Whether the engine's queue is this list's, playing or stopped.
+    [[nodiscard]] bool isQueue(const ListTab& tab) const;
+    // Entries of the queue Random plays one after another, or no longer.
+    void linkTracks(ListTab& tab, std::vector<core::StableId> entries, bool linked);
     // Stops it and empties its queue when that is this list: a queue left
     // would open the list again at the next connection.
     void endQueueOf(const ListTab& tab);

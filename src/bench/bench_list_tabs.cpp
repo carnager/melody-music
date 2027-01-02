@@ -1255,6 +1255,7 @@ void BenchMainWindow::showTrackContextMenu(QTableView* view, const QPoint& posit
     remove_selected_action_->setEnabled(has_selection);
     track_context_menu_->addAction(play_selected_action_);
     addUpNextActions(track_context_menu_, view);
+    addLinkAction(track_context_menu_, view);
 
     track_context_menu_->addSeparator();
     auto* tools = track_context_menu_->addMenu(tr("Tools"));

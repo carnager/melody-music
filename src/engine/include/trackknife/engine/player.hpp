@@ -159,6 +159,17 @@ class Player final {
     void enqueue(std::vector<QueueEntry> entries);
     void clear_requests();
 
+    // Entries of the queue that Random plays one after another, in the queue's
+    // order, as if they were one -- an intro and the song it leads into.
+    // Together with one that already plays with others, they all do; one the
+    // queue no longer holds -- consumed, say -- is left out. The queue's
+    // alone: another queue has none of them.
+    [[nodiscard]] core::Result<void> link_entries(const std::vector<core::StableId>& entries);
+    // These by themselves again; one left alone is by itself too.
+    void unlink_entries(const std::vector<core::StableId>& entries);
+    // Each group in the queue's order, without what has left the queue.
+    [[nodiscard]] std::vector<std::vector<core::StableId>> links() const;
+
     [[nodiscard]] core::Result<void> play_entry(const core::StableId& entry_id);
     [[nodiscard]] core::Result<void> resume();
     [[nodiscard]] core::Result<void> pause();
@@ -348,6 +359,7 @@ class Player final {
         core::StableId request_return;
         bool playing_request{false};
         std::vector<core::StableId> requests;
+        std::vector<std::vector<core::StableId>> links;
         audio::PlaybackModes modes;
         // How loud tracks are meant to be, as last set; each output's own
         // is kept by Outputs and given back when it plays.
@@ -426,6 +438,11 @@ class Player final {
     // Albums shuffled as units. Answers false when the list cannot be grouped
     // within the budget, having turned the mode off.
     bool reset_album_order_locked();
+    // The groups that play together as rows, ascending; those with fewer than
+    // two rows in the queue left out.
+    [[nodiscard]] std::vector<std::vector<int>> linked_rows_locked() const;
+    [[nodiscard]] bool reset_linked_order_locked();
+    void links_changed_locked();
     // Removes an entry the queue is done with, keeping the playing row
     // derived from its identity rather than from its old position.
     void consume_locked(const core::StableId& entry_id);
@@ -505,6 +522,9 @@ class Player final {
     // reordered for the same reason playback does.
     std::vector<core::StableId> requests_;
     std::uint64_t requests_revision_{0};
+    // By identity, and kept for an entry taken out of the queue: put back, or
+    // sent again in parts, it plays together as before.
+    std::vector<std::vector<core::StableId>> links_;
     // Tracks asked for from outside the list -- up-next fed from the library.
     // Kept apart from the queue: they are not list entries, so they take no
     // part in its order, its consume or what a client shows as the list. They

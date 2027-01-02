@@ -162,6 +162,9 @@ class EnginePlayback final : public QObject {
     // added -- and is no reason to think the engine's queue has drifted.
     [[nodiscard]] bool settling() const noexcept { return in_flight_.load() > 0; }
 
+    // Entries of its queue Random plays one after another, or no longer.
+    void linkTracks(const std::vector<core::StableId>& entries, bool linked);
+
     // Hands the engine a queue without starting anything: an edit to the list
     // that is playing, rather than a new thing to play.
     // `list` names the list the queue is played from, for its

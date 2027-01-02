@@ -28,7 +28,13 @@ Single (`1`) and Consume (`C`). The engine keeps them; the window sends the
 whole set together, so the buttons and the engine agree after a reconnect.
 
 - **Repeat** loops the list. **Random** visits each entry once per cycle;
-  Previous retraces the cycle.
+  Previous retraces the cycle. Tracks that belong together -- an intro and
+  the song it leads into -- can be linked: select them in the list that plays
+  and choose **Link tracks** from their menu. Random then plays them one after
+  another in the list's order, and a bracket beside them shows it;
+  **Unlink tracks** parts them again. Links are the queue's alone: playing
+  another list forgets them, and nothing of them is written to a playlist, the
+  library or the files. A linked track started by hand plays as any does.
 - **Album shuffle** finishes the current album in list order, then picks
   the next album at random. Albums are grouped by album artist (artist when
   there is none), album and date; a track with no album is an album of its

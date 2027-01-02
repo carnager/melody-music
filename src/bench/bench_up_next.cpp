@@ -15,6 +15,8 @@
 #include <QTimer>
 #include <QVariantAnimation>
 #include <algorithm>
+#include <optional>
+#include <set>
 
 namespace trackknife::bench {
 
@@ -167,6 +169,32 @@ void BenchMainWindow::addUpNextActions(QMenu* menu, QTableView* source) {
                 [this, source, prepend] { enqueueUpNext(source, prepend); });
         scoped->setEnabled(local && !source->selectionModel()->selectedRows().isEmpty());
     }
+}
+
+void BenchMainWindow::addLinkAction(QMenu* menu, QTableView* source) {
+    auto* tab = tabForView(source);
+    if (tab == nullptr) {
+        return;
+    }
+    std::vector<core::StableId> entries;
+    std::set<std::optional<std::size_t>> groups;
+    for (const int row : ui::selectedTrackRows(*source)) {
+        entries.push_back(tab->model->rows().at(static_cast<std::size_t>(row)).entry_id);
+        groups.insert(tab->model->linkOfRow(row));
+    }
+    // All of one group already: what is left to do is part them.
+    const bool apart = groups.size() == 1U && groups.begin()->has_value();
+    auto* action = menu->addAction(apart ? tr("Unlink tracks") : tr("Link tracks"));
+    action->setObjectName(QStringLiteral("action-link-tracks"));
+    // Of the queue, which one list at a time is.
+    action->setEnabled(workspace_->isQueue(*tab) && (apart || entries.size() > 1U));
+    connect(action, &QAction::triggered, this,
+            [this, id = QString::fromStdString(tab->document.id.to_string()),
+             entries = std::move(entries), apart] {
+                if (auto* target = workspace_->tabForDocument(id)) {
+                    workspace_->linkTracks(*target, entries, !apart);
+                }
+            });
 }
 
 void BenchMainWindow::enqueueUpNext(QTableView* source, bool prepend, int position) {

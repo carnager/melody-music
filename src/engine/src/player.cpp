@@ -6,6 +6,8 @@
 #include "trackknife/metadata/loudness_sidecar.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <iterator>
 #include <unordered_set>
 #include <utility>
 
@@ -246,7 +248,47 @@ void Player::reset_order_locked() {
     if (modes_.album_random && !queue_.empty() && reset_album_order_locked()) {
         return;
     }
+    if (modes_.random && reset_linked_order_locked()) {
+        return;
+    }
     order_.reset(static_cast<int>(queue_.size()), row_, modes_.random);
+}
+
+std::vector<std::vector<int>> Player::linked_rows_locked() const {
+    std::vector<std::vector<int>> groups;
+    for (const auto& entries : links_) {
+        std::vector<int> rows;
+        for (const auto& entry : entries) {
+            if (const auto row = rows_.find(entry); row >= 0) {
+                rows.push_back(row);
+            }
+        }
+        if (rows.size() > 1U) {
+            std::ranges::sort(rows);
+            groups.push_back(std::move(rows));
+        }
+    }
+    return groups;
+}
+
+bool Player::reset_linked_order_locked() {
+    auto groups = linked_rows_locked();
+    if (groups.empty()) {
+        return false;
+    }
+    std::vector<bool> grouped(queue_.size(), false);
+    for (const auto& rows : groups) {
+        for (const auto row : rows) {
+            grouped[static_cast<std::size_t>(row)] = true;
+        }
+    }
+    for (std::size_t row = 0; row < queue_.size(); ++row) {
+        if (!grouped[row]) {
+            groups.push_back({static_cast<int>(row)});
+        }
+    }
+    order_.resetGroups(std::move(groups), row_);
+    return true;
 }
 
 bool Player::reset_album_order_locked() {
@@ -264,7 +306,7 @@ bool Player::reset_album_order_locked() {
             return false;
         }
     }
-    order_.resetAlbums(grouper.take(), row_);
+    order_.resetGroups(grouper.take(), row_);
     return true;
 }
 
@@ -464,6 +506,11 @@ void Player::follow_gapless_locked(const audio::LocalAuditionSnapshot& snapshot)
 void Player::replace_queue(std::vector<QueueEntry> entries, std::string list, std::string rule,
                            std::string playlist) {
     const std::lock_guard guard{mutex_};
+    // Another queue: what played together in the last is nothing to it.
+    if (std::ranges::none_of(
+            entries, [this](const QueueEntry& entry) { return rows_.find(entry.entry_id) >= 0; })) {
+        links_.clear();
+    }
     replace_queue_locked(std::move(entries), std::move(list), std::move(rule), std::move(playlist));
 }
 
@@ -681,6 +728,55 @@ void Player::clear_requests() {
     ++revision_;
     prune_asks_locked();
     refresh_gapless_locked();
+}
+
+core::Result<void> Player::link_entries(const std::vector<core::StableId>& entries) {
+    const std::lock_guard guard{mutex_};
+    std::unordered_set<core::StableId> chosen(entries.begin(), entries.end());
+    std::erase_if(chosen, [this](const auto& entry) { return rows_.find(entry) < 0; });
+    if (chosen.size() < 2U) {
+        return core::fail(core::ErrorCode::not_found, "fewer than two of them are in the queue");
+    }
+    std::vector<core::StableId> group(chosen.begin(), chosen.end());
+    const auto is_chosen = [&chosen](const auto& entry) { return chosen.contains(entry); };
+    std::erase_if(links_, [&](const auto& held) {
+        if (std::ranges::none_of(held, is_chosen)) {
+            return false;
+        }
+        std::ranges::copy_if(held, std::back_inserter(group), std::not_fn(is_chosen));
+        return true;
+    });
+    links_.push_back(std::move(group));
+    links_changed_locked();
+    return {};
+}
+
+void Player::unlink_entries(const std::vector<core::StableId>& entries) {
+    const std::lock_guard guard{mutex_};
+    const std::unordered_set<core::StableId> chosen(entries.begin(), entries.end());
+    std::erase_if(links_, [&chosen](auto& held) {
+        std::erase_if(held, [&chosen](const auto& entry) { return chosen.contains(entry); });
+        return held.size() < 2U;
+    });
+    links_changed_locked();
+}
+
+void Player::links_changed_locked() {
+    ++revision_;
+    reset_order_locked();
+    refresh_gapless_locked();
+}
+
+std::vector<std::vector<core::StableId>> Player::links() const {
+    const std::lock_guard guard{mutex_};
+    std::vector<std::vector<core::StableId>> groups;
+    for (const auto& rows : linked_rows_locked()) {
+        auto& group = groups.emplace_back();
+        for (const auto row : rows) {
+            group.push_back(queue_[static_cast<std::size_t>(row)].entry_id);
+        }
+    }
+    return groups;
 }
 
 core::Result<void> Player::play_entry(const core::StableId& entry_id) {
@@ -993,6 +1089,7 @@ Player::Checkpoint Player::checkpoint(const std::optional<std::uint64_t> written
                                      .request_return = anchors_.request_return,
                                      .playing_request = playing_request_,
                                      .requests = requests_,
+                                     .links = links_,
                                      .modes = modes_,
                                      .replay_gain_mode = replay_gain_mode_,
                                      .replay_gain_preamps = replay_gain_preamps_};
@@ -1014,6 +1111,7 @@ bool Player::restore(SavedQueue state, const Position& position) {
     static_cast<void>(audition_->set_replay_gain_mode(replay_gain_mode_));
     static_cast<void>(audition_->set_replay_gain_preamps(replay_gain_preamps_));
     requests_ = std::move(state.requests);
+    links_ = std::move(state.links);
     ++requests_revision_;
     anchors_.request_return = state.request_return;
     playing_request_ = state.playing_request;

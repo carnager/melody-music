@@ -255,6 +255,10 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
         // Another client can fill a stopped queue and start it in separate reports.
         reattachToEngine();
     }
+    if (links_revision_ != state.queue_revision && !transport_->settling()) {
+        links_revision_ = state.queue_revision;
+        adoptLinks();
+    }
     // Up Next is the engine's. When it moves -- another client, or
     // a request played -- what the engine holds is shown; this window's own
     // changes come back the same and change nothing.

@@ -26,6 +26,9 @@ class Outputs;
 // to keep in step.
 [[nodiscard]] protocol::Json to_json(const QueueEntry& entry);
 [[nodiscard]] protocol::Json queue_json(const std::vector<QueueEntry>& entries);
+// What plays together, as playback.links answers it and the queue is saved.
+[[nodiscard]] protocol::Json links_json(const std::vector<std::vector<core::StableId>>& groups);
+[[nodiscard]] std::vector<std::vector<core::StableId>> links_from_json(const protocol::Json& value);
 [[nodiscard]] protocol::Json gain_settings_json(audio::ReplayGainMode mode,
                                                 audio::ReplayGainPreamps preamps);
 [[nodiscard]] core::Result<QueueEntry> queue_entry_from_json(const protocol::Json& value);

@@ -856,6 +856,96 @@ void album_shuffle_keeps_albums_together(engine::Player& player,
     player.replace_queue({});
 }
 
+// An intro and its song, in Random: one after another wherever they come, and
+// for as long as the queue is this one.
+void linked_tracks_play_one_after_another(const std::filesystem::path& directory) {
+    auto player = engine::Player::create_without_audio();
+    trackknife::testing::RecordingAudition speakers;
+    require(player->set_output(&speakers).has_value(), "an output is chosen");
+    std::vector<engine::QueueEntry> entries;
+    for (int track = 0; track < 8; ++track) {
+        entries.push_back(entry("/music/" + std::to_string(track) + ".flac"));
+    }
+    const auto id = [&entries](const std::size_t row) { return entries[row].entry_id; };
+    player->replace_queue(entries);
+    player->set_modes({.random = true});
+
+    require(!player->link_entries({id(3)}).has_value(), "one track has none to play with");
+    require(!player->link_entries({id(3), core::StableId::random()}).has_value(),
+            "nor with one the queue does not hold");
+    // Chosen in any order, they play in the queue's.
+    require(player->link_entries({id(4), id(3)}).has_value(), "two are joined");
+    require(player->links() == std::vector<std::vector<core::StableId>>{{id(3), id(4)}},
+            "and said in the queue's order");
+
+    const auto follows = [&](const core::StableId& first, const core::StableId& second) {
+        require(player->play_entry(id(0)).has_value(), "the cycle starts");
+        std::vector<core::StableId> played{id(0)};
+        while (player->step(1)) {
+            played.push_back(player->state().entry);
+        }
+        require(played.size() == player->queue().size(), "every track plays once");
+        const auto at = std::ranges::find(played, first);
+        return at != played.end() && at + 1 != played.end() && *(at + 1) == second;
+    };
+    for (int cycle = 0; cycle < 30; ++cycle) {
+        // From nothing: a cycle begun by what played last would have that in it.
+        require(player->stop().has_value(), "stopped");
+        player->set_modes({.random = true});
+        require(follows(id(3), id(4)), "the song follows its intro");
+    }
+    // Started by hand in the middle, it does not go back to the intro.
+    require(player->play_entry(id(4)).has_value(), "the song by itself");
+    require(player->state().entry == id(4), "plays");
+
+    // A third joins both; moved about, they play as they stand now.
+    require(player->link_entries({id(4), id(6)}).has_value(), "a third joins");
+    std::swap(entries[3], entries[6]);
+    player->replace_queue(entries);
+    require(player->links() == std::vector<std::vector<core::StableId>>{{id(3), id(4), id(6)}},
+            "the queue sent again keeps them, in its new order");
+    player->unlink_entries({id(6)});
+    require(player->links() == std::vector<std::vector<core::StableId>>{{id(3), id(4)}},
+            "one is parted from the others");
+
+    // Out of the queue and back, as an undone removal is.
+    auto without = entries;
+    without.erase(without.begin() + 4);
+    require(player
+                ->edit_queue({},
+                             [&](auto& queue) -> core::Result<void> {
+                                 queue = without;
+                                 return {};
+                             })
+                .has_value(),
+            "one is taken out");
+    require(player->links().empty(), "the other is left by itself");
+    require(player
+                ->edit_queue({},
+                             [&](auto& queue) -> core::Result<void> {
+                                 queue = entries;
+                                 return {};
+                             })
+                .has_value(),
+            "and put back");
+    require(player->links().size() == 1U, "they are linked again");
+
+    {
+        auto workspace = engine::Workspace::open(directory / "links.sqlite3");
+        require(workspace.has_value(), "a workspace opens");
+        engine::PlaybackStore store{*player, *workspace};
+        store.persist();
+        auto restarted = engine::Player::create_without_audio();
+        engine::PlaybackStore reader{*restarted, *workspace};
+        static_cast<void>(reader.restore());
+        require(restarted->links() == player->links(), "a restart keeps them");
+    }
+
+    player->replace_queue({entry("/music/other.flac")});
+    player->replace_queue(entries);
+    require(player->links().empty(), "another queue forgets them");
+}
+
 // The queue belongs to the engine, so it survives the engine. A
 // window is a view of what the engine holds, and a view cannot be what brings
 // the queue back -- if it were, the first client to connect after a restart
@@ -1573,6 +1663,7 @@ int main(int argc, char** argv) {
     a_restored_place_survives_the_output_chosen_after_it();
     a_failure_to_play_says_why();
     clearing_the_queue_ends_what_plays();
+    linked_tracks_play_one_after_another(directory);
     a_listen_is_stored(directory, audio);
     a_sidecar_gain_is_the_engines_to_read(directory);
 

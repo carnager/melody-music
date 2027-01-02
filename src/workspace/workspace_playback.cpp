@@ -2,6 +2,7 @@
 
 #include "bench/engine_list_sync.hpp"
 #include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/playback_methods.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/output_choices.hpp"
 #include "workspace/plugins.hpp"
@@ -435,6 +436,50 @@ void Workspace::resetPlaybackTracking() {
     engine_consumed_.clear();
     engine_queue_revision_ = 0;
     engine_requests_revision_.reset();
+    links_revision_.reset();
+    showLinks({});
+}
+
+void Workspace::showLinks(std::vector<std::vector<core::StableId>> groups) {
+    links_ = std::move(groups);
+    // By entry: only the list that plays has any of them.
+    for (const auto& tab : list_tabs_) {
+        tab->model->setLinks(links_);
+    }
+}
+
+void Workspace::adoptLinks() {
+    const QPointer self{this};
+    const QPointer asked{transport_};
+    transport_->request(QStringLiteral("playback.links"), protocol::Json::object(),
+                        [self, asked](const core::Result<protocol::Json>& answer) {
+                            if (self && answer && asked == self->transport_) {
+                                self->showLinks(engine::links_from_json(
+                                    answer->value("groups", protocol::Json::array())));
+                            }
+                        });
+}
+
+bool Workspace::isQueue(const ListTab& tab) const {
+    return playingOnEngine() && tab.document.id == playback_.anchors.document;
+}
+
+void Workspace::linkTracks(ListTab& tab, std::vector<core::StableId> entries, const bool linked) {
+    if (!isQueue(tab)) {
+        return;
+    }
+    if (tab.queue_view) {
+        syncEngineQueue();
+        transport_->linkTracks(entries, linked);
+        return;
+    }
+    // Once the tracks just added have reached the queue.
+    list_sync_->sendNow(tab.document, [this, entries = std::move(entries), linked,
+                                       playback = QPointer{transport_}](const bool ready) {
+        if (ready && playback && playback == transport_) {
+            playback->linkTracks(entries, linked);
+        }
+    });
 }
 
 void Workspace::rememberEngineState(EnginePlayback* playback) {

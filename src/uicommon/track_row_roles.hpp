@@ -62,6 +62,14 @@ enum TrackRowRole : int {
     // QString, what a cell says on its second line, in a view of
     // rows of more than one; empty where nothing.
     track_second_line_role,
+    // int of TrackLinked flags: the row plays together with others in
+    // Random, drawn as a bracket; 0 for one by itself.
+    track_linked_role,
+};
+enum TrackLinked : int {
+    track_linked = 1,
+    track_linked_above = 2, // and with the row above
+    track_linked_below = 4, // and with the row below
 };
 // Int, the lines a row of the view has (1 when absent); each line
 // after the first as tall as trackSecondLineHeight() says for the list's font.

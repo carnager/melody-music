@@ -9,6 +9,7 @@
 
 #include <QApplication>
 #include <QEvent>
+#include <QHeaderView>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
@@ -320,6 +321,40 @@ void TrackLinesDelegate::paint(QPainter* painter, const QStyleOptionViewItem& op
 QueueItemDelegate::QueueItemDelegate(QObject* parent)
     : QStyledItemDelegate(parent), settings_(new TrackViewSettings(this)) {}
 
+namespace {
+// The first column shown beside the artwork: where a mark of the whole row goes.
+[[nodiscard]] bool beginsMetadata(const QTableView& view, const int column, const int artwork) {
+    const auto* header = view.horizontalHeader();
+    for (int visual = 0; visual < header->count(); ++visual) {
+        const auto logical = header->logicalIndex(visual);
+        if (logical != artwork && !view.isColumnHidden(logical)) {
+            return logical == column;
+        }
+    }
+    return false;
+}
+
+// Tracks that play together: a bracket down their left edge, closed where the
+// next row is not one of them.
+void paintLink(QPainter* painter, const QRect& area, const int linked, const QPalette& palette) {
+    constexpr int thick = 2;
+    constexpr int arm = 5;
+    constexpr int gap = 4;
+    const bool above = (linked & track_linked_above) != 0;
+    const bool below = (linked & track_linked_below) != 0;
+    const auto top = area.top() + (above ? 0 : gap);
+    const auto bottom = area.bottom() - (below ? 0 : gap);
+    const auto colour = ui::mix(palette.color(QPalette::Base), palette.color(QPalette::Text), 0.6);
+    painter->fillRect(QRect{area.left(), top, thick, bottom - top + 1}, colour);
+    if (!above) {
+        painter->fillRect(QRect{area.left(), top, arm, thick}, colour);
+    }
+    if (!below) {
+        painter->fillRect(QRect{area.left(), bottom - thick + 1, arm, thick}, colour);
+    }
+}
+} // namespace
+
 void QueueItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
                               const QModelIndex& index) const {
     auto item = option;
@@ -415,6 +450,7 @@ void QueueItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
         painter->restore();
         item.rect.setTop(item.rect.top() + disc_header_height);
     }
+    const auto track_area = item.rect;
     TrackCellContext context{
         .groups = groupColumns(*settings_),
         .artwork = artwork_column,
@@ -541,6 +577,11 @@ void QueueItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
     if (!second_area.isEmpty()) {
         paintSecondLine(painter, item, second_area, index.data(track_second_line_role).toString(),
                         lines);
+    }
+    if (const auto linked = index.data(track_linked_role).toInt();
+        linked != 0 && !artwork_cell && view != nullptr &&
+        beginsMetadata(*view, index.column(), artwork_column)) {
+        paintLink(painter, track_area, linked, option.palette);
     }
 }
 
